@@ -461,8 +461,8 @@ function voice(t, dur, vol, f, f1, f2, { rate = 1, rasp = 0.12, type = 'sawtooth
   env.connect(crush); o.start(t); n.start(t); o.stop(end + 0.05); n.stop(end + 0.05);
 }
 
-function fx(name, k = 1) {
-  if (!ac || ac.state !== 'running') return; const t = ac.currentTime;
+function fx(name, k = 1, delay = 0) {
+  if (!ac || ac.state !== 'running') return; const t = ac.currentTime + delay;
   const seq = (ns, gap, type = 'square', v = 0.12) => ns.forEach((n, i) => osc(type, hz(n), t + i * gap, gap * 1.6, v, sfx));
   switch (name) {
     case 'blip': osc('square', 720, t, 0.05, 0.08, sfx); break;
@@ -481,8 +481,10 @@ function fx(name, k = 1) {
       voice(t, 0.3, 0.75 * k, [[0, 175], [0.05, 215], [0.16, 150], [0.3, 92]], [[0, 460], [0.08, 390], [0.3, 290]], [[0, 980], [0.08, 840], [0.3, 680]], { rate, rasp: 0.1 });
       hit(t + 0.22 / rate, 0.13, 0.2 * k, 'bandpass', 3400, sfx, 2200); break;
     }
+    case 'grunt': // the riders' own deep, chesty "oof"; k is the rider's voice (lower is deeper)
+      voice(t + 0.04, 0.42, 1, [[0, 118], [0.05, 148], [0.18, 108], [0.42, 64]], [[0, 520], [0.07, 420], [0.42, 270]], [[0, 900], [0.1, 760], [0.42, 600]], { rate: k * (0.97 + Math.random() * 0.06), rasp: 0.16 });
+      osc('triangle', 112 * k, t + 0.04, 0.26, 0.3, sfx, { to: 58 * k, a: 0.015 }); hit(t + 0.04 + 0.3 / k, 0.15, 0.2, 'bandpass', 2600, sfx, 1600); break;
     case 'bellow': voice(t, 1.5, 0.75 * k, [[0, 92], [0.18, 150], [0.45, 176], [0.8, 158], [1.15, 120], [1.5, 78]], [[0, 260], [0.25, 520], [0.7, 640], [1.5, 280]], [[0, 700], [0.3, 1050], [0.8, 900], [1.5, 560]], { rasp: 0.2 }); osc('triangle', 88, t, 1.2, 0.2 * k, sfx, { to: 62, a: 0.1, vib: 50 }); break;
-    case 'stage': seq(['B4', 'E5', 'G5', 'B5', 'E6'], 0.08, 'sawtooth', 0.1); osc('sine', 110, t, 0.9, 0.4, sfx, { to: 40 }); hit(t, 1.2, 0.22, 'highpass', 4000, sfx); break;
     case 'moose': voice(t, 0.55, 0.24, [[0, 104], [0.15, 150], [0.55, 96]], [[0, 300], [0.2, 480], [0.55, 300]], [[0, 760], [0.55, 640]], { rasp: 0.2 }); break;
     case 'buried': hit(t, 2.4, 0.9, 'lowpass', 1600, sfx, 80, crunchBuf); osc('sine', 70, t, 2, 0.8, sfx, { to: 24 }); seq(['E4', 'D4', 'B3', 'G3', 'E3'], 0.2, 'triangle', 0.22); break;
     case 'key': osc('square', 980, t, 0.03, 0.05, sfx); break;
@@ -502,13 +504,12 @@ const steep = (z) => DROP * smooth(2.2, 9, z) * (1 - smooth(130, 330, z));
 const ridgeW = (z) => (z < 3 ? 3 + Math.max(0, -z) * 0.5 : z < 15 ? 3 + (z - 3) * 0.5 : 9 + (z - 15) * 0.75);
 const hill = (z) => -DROP * (ease(2.2, 9, z) - ease(130, 330, z)) + smooth(260, 460, z) * (Math.sin(z * 0.043) * 1.15 + Math.sin(z * 0.019 + 1) * 1.9);
 const mid = (z) => smooth(120, 520, z) * (Math.sin(z * 0.0046) * 15 + Math.sin(z * 0.0021 + 0.6) * 11);
-/** Stage 1 is trees and jumps, stage 2 starts at 2500 m, then a much harder stage every 5000 m, forever. */
-const stageOf = (z) => (z < 2500 ? 1 : z < 5000 ? 2 : 2 + Math.floor(z / 5000));
-const stageStart = (n) => (n < 2 ? 0 : n === 2 ? 2500 : (n - 2) * 5000);
+/** A harder stage every 2000 m, forever. Never shown to the player: the light and the obstacles give it away. */
+const STAGE = 2000;
+const stageOf = (z) => 1 + Math.floor(Math.max(0, z) / STAGE);
 const MAX_WIPES = 3;
-const STAGE_NEWS = ['', '', 'LOGS, NETS AND SKIERS!', 'MOOSE ON THE LOOSE!', 'SKIERS LOST THEIR MINDS', 'WHO PLANTED ALL THESE?', 'TURN BACK. OH WAIT.'];
 /** Difficulty: jumps by one per stage, with a gentle climb inside each stage. */
-const level = (z) => { const n = stageOf(z), a = stageStart(n); return n - 1 + 0.35 * (z - a) / (stageStart(n + 1) - a); };
+const level = (z) => stageOf(z) - 1 + 0.35 * ((Math.max(0, z) % STAGE) / STAGE);
 const halfW = (z) => lerp(20.5, 14.5, smooth(300, 22000, z)) + Math.sin(z * 0.006) * 2.5;
 const G = 15.5, PI = Math.PI;
 const MPH = 2.6, TOP = 100 / MPH; // speedometer scale, and top speed in world units
@@ -520,12 +521,12 @@ const BACKWARDS = ['WHY IS IT GOING AWAY?', 'I CAN SEE MY CAR!', 'AM I WINNING?'
 const ALL_LINES = ['OOF!', ...LINES, ...CRASHED, ...Object.values(CRASH_INTO).flat(), ...BACKWARDS, ...STOPPED];
 const any = (a) => a[(Math.random() * a.length) | 0];
 
-function newRun(seed = (Math.random() * 2 ** 31) | 0, goofy = false) {
+function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
   const g = {
-    goofy,
+    goofy: !!who.goofy, voice: who.voice || 1,
     r: rng(seed), t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
-    gap: 34, score: 0, tricks: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, stage: 1, wipes: 0, lastGap: 20, vmax: TOP, steer: 0,
+    gap: 34, score: 0, tricks: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, lastGap: 20, vmax: TOP, steer: 0,
   };
   spawn(g);
   return g;
@@ -534,7 +535,7 @@ function newRun(seed = (Math.random() * 2 ** 31) | 0, goofy = false) {
 function spawn(g) {
   const { r, p } = g, far = p.z + 215;
   for (; g.treeZ < far; g.treeZ += 5.5) { // dense woods along both sides
-    const n = g.treeZ < 260 ? 1 : g.treeZ < 10000 ? 2 : 3, w = halfW(g.treeZ), c = mid(g.treeZ);
+    const n = g.treeZ < 260 ? 1 : g.treeZ < STAGE * 4 ? 2 : 3, w = halfW(g.treeZ), c = mid(g.treeZ);
     for (const s of [-1, 1]) for (let i = 0; i < n; i++) g.objs.push(tree(g, c + s * (w + 1.5 + i * 5 + r() * 5), g.treeZ + r() * 5));
   }
   while (g.next < far) {
@@ -546,7 +547,7 @@ function spawn(g) {
     if (st >= 3) opts.push(['moose', 1.2 + hard * 0.25]);
     let k = r() * opts.reduce((a, o) => a + o[1], 0), type = 'tree';
     for (const [n, wt] of opts) { if ((k -= wt) < 0) { type = n; break; } }
-    let gapZ = Math.max(6.5, 20 * 0.83 ** lv) * (0.8 + r() * 0.45);
+    let gapZ = Math.max(6.5, 20 * 0.86 ** lv) * (0.8 + r() * 0.45);
     if (type === 'tree') {
       const n = 1 + (r() * (1.5 + Math.min(lv, 7) * 0.75) | 0), clear = Math.max(2.3, 3.2 - lv * 0.15);
       for (let i = 0; i < n; i++) { const x = spot(clear); if (x !== null) g.objs.push(tree(g, x, z + r() * Math.min(6, gapZ * 0.7))); }
@@ -578,7 +579,7 @@ function wipeout(g, why) {
   p.yawT = p.yaw; p.gSpin = 0;
   const left = MAX_WIPES - g.wipes; g.out = left <= 0;
   say(g, left === 1 ? 'LAST CHANCE!' : left > 0 ? left + ' WIPEOUTS LEFT' : 'THAT WAS NUMBER ' + MAX_WIPES, 0); say(g, g.out ? 'WIPED OUT!' : 'WIPEOUT!', 2); if (why) say(g, why, 0);
-  fx('crash'); burst(g, p.x, p.y + 0.4, p.z, 46, 9, 5);
+  fx('crash'); fx('grunt', g.voice); burst(g, p.x, p.y + 0.4, p.z, 46, 9, 5);
   return true;
 }
 
@@ -722,7 +723,7 @@ function tick(g, dt) {
     if (p.z - o.z > 3) continue;
     const dx = Math.abs(p.x - o.x) - o.r - 0.22, over = p.y - hill(o.z);
     if (dx < 0 && over < o.h) { const hit = wipeout(g, { tree: 'HUGGED A TREE', log: 'TRIPPED ON A LOG', skier: 'YARD SALE', moose: 'MOOSED', fence: 'CAUGHT IN THE NET' }[o.type]);
-      if (hit && o.type === 'skier') { bonk(g, o, 'skier'); o.v = Math.min(o.v, 6); fx('oof', 1); }
+      if (hit && o.type === 'skier') { bonk(g, o, 'skier'); o.v = Math.min(o.v, 6); fx('oof', 1, 0.28); }
       if (hit && o.type === 'moose') fx('bellow', 1);
     }
     else if (dx < 0 && o.type !== 'tree') { const s = { log: 80, skier: 400, moose: 600, fence: 150 }[o.type]; g.score += s; say(g, { log: 'LOG HOP', skier: 'SKIER HOP', moose: 'MOOSE HOP', fence: 'FENCE HOP' }[o.type], 0, s); fx('close'); }
@@ -737,12 +738,10 @@ function tick(g, dt) {
   g.gap = Math.min(120, g.gap - (av - p.v) * dt);
   if (g.gap <= 0) { g.gap = 0; g.dead = true; }
   g.dist = Math.floor(d);
-  const st = stageOf(d);
-  if (st > g.stage) { g.stage = st; say(g, STAGE_NEWS[Math.min(st, STAGE_NEWS.length - 1)], 0); say(g, 'STAGE ' + st, 2); fx('stage'); }
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, stageOf, stageStart, MAX_WIPES, halfW, MPH, ALL_LINES, newRun, say, burst, trickName, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, halfW, MPH, ALL_LINES, newRun, say, burst, trickName, tick, total };
 })();
 const m11 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth } = m4;
@@ -1008,8 +1007,8 @@ const DALLIN = {
   helmet: charcoal, lens: visor, jacket: anorak, hoodie: anorak, glove: solid(36, 37, 44, 0.12), cuff: { f: (u, v) => (v > 0.034 && v < 0.052 ? set(206, 30, 38) : set(50, 52, 60)) }, pants: solid(34, 34, 41, 0.14), boot: solid(30, 30, 36, 0.1),
   deck: graphic('dallin', [20, 20, 23], { stripe: true }), base: graphic('dallinBase', [22, 60, 130], { mirror: -1 }), edge: solid(30, 31, 36, 0), bind: solid(34, 35, 41, 0.06, 50), pad: solid(20, 20, 24, 0.06),
 };
-const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', bindings: 'strap' },
-  { name: 'DALLIN', unlocked: true, hat: 'helmet', bindings: 'step', goofy: true, skin: DALLIN, bulk: 1.05, hood: 1.2, visor: 1.14, blunt: true },
+const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1.06 },
+  { name: 'DALLIN', unlocked: true, hat: 'helmet', bindings: 'step', goofy: true, voice: 0.92, skin: DALLIN, bulk: 1.05, hood: 1.2, visor: 1.14, blunt: true },
   ...['pom', 'mohawk', 'cowboy', 'bunny', 'long', 'horns', 'afro', 'cap', 'bun'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [1, 0.92, 1.08, 0.94, 0.9, 1.16, 1, 1.05, 0.95][i] }))];
 
 /** Two-bone IK: elbow/knee position bending toward pole. */
@@ -1224,41 +1223,39 @@ return { SPR, buildSprites };
 })();
 const m12 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth, noiseTex, sprite, soft, rng } = m4;
-const { hill, mid, halfW, steep, ridgeW, stageOf, stageStart } = m9;
+const { hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m9;
 const { SPR } = m10;
 const { begin, rider, flush, STAND, ridePose, lerpPose, goofy, style, CHARACTERS } = m11;
 const { text, textW, WHITE, GOLD, RED } = m5;
 
 const VIEW = 205, NS = 170;
 const LOOKS = [
-  { top: [20, 84, 196], low: [158, 212, 250], fog: [214, 228, 246], sun: [255, 250, 226], sx: 0.1, sy: 0.16, big: 0, stars: 0, aurora: 0, grade: [1, 1, 1] }, // clear morning
-  { top: [44, 98, 186], low: [250, 222, 170], fog: [246, 232, 208], sun: [255, 238, 170], sx: 0.18, sy: 0.36, big: 0.2, stars: 0, aurora: 0, grade: [1, 0.95, 0.82] }, // golden afternoon
-  { top: [88, 54, 150], low: [255, 148, 74], fog: [255, 196, 156], sun: [255, 224, 130], sx: 0.26, sy: 0.66, big: 0.8, stars: 0, aurora: 0, grade: [1, 0.8, 0.74] }, // sunset
-  { top: [52, 38, 130], low: [226, 116, 196], fog: [214, 174, 232], sun: [255, 190, 220], sx: 0.3, sy: 0.95, big: 0.3, stars: 0.5, aurora: 0, grade: [0.82, 0.7, 0.98] }, // purple dusk
-  { top: [26, 38, 110], low: [100, 140, 220], fog: [160, 188, 232], sun: [240, 246, 255], sx: 0.8, sy: 0.3, big: 0, stars: 1, aurora: 0, grade: [0.52, 0.62, 0.94] }, // moonlight
-  { top: [14, 40, 96], low: [70, 176, 176], fog: [160, 220, 216], sun: [230, 255, 246], sx: 0.8, sy: 0.2, big: 0, stars: 1, aurora: 1, grade: [0.54, 0.76, 0.8] }, // northern lights
-  { top: [96, 16, 48], low: [255, 96, 50], fog: [252, 172, 150], sun: [255, 170, 110], sx: 0.5, sy: 0.7, big: 1, stars: 0.2, aurora: 0, grade: [1, 0.64, 0.6] }, // blood-red dawn
+  { top: [20, 84, 196], low: [158, 212, 250], fog: [214, 228, 246], sun: [255, 250, 226], sx: 0.1, sy: 0.16, big: 0, moon: 0, stars: 0, view: 1, veil: 0, clouds: 0, snow: 0, grade: [1, 1, 1] }, // daytime
+  { top: [66, 44, 136], low: [255, 138, 92], fog: [248, 188, 170], sun: [255, 214, 130], sx: 0.26, sy: 0.72, big: 0.8, moon: 0, stars: 0.25, view: 1, veil: 0, clouds: 0, snow: 0, grade: [0.94, 0.76, 0.8] }, // dusk
+  { top: [22, 32, 98], low: [96, 134, 214], fog: [146, 174, 222], sun: [250, 250, 238], sx: 0.8, sy: 0.32, big: 0.55, moon: 1, stars: 1, view: 0.8, veil: 0.25, clouds: 0, snow: 0, grade: [0.52, 0.62, 0.94] }, // full moon
+  { top: [26, 34, 70], low: [92, 112, 160], fog: [140, 158, 196], sun: [236, 238, 232], sx: 0.8, sy: 0.32, big: 0.55, moon: 1, stars: 0.15, view: 0.5, veil: 0.8, clouds: 1, snow: 1, grade: [0.48, 0.55, 0.74] }, // cloud across the moon, snowing
 ];
-const look = (n) => LOOKS[n <= LOOKS.length ? n - 1 : 2 + (n - 3) % (LOOKS.length - 2)]; // later stages cycle from sunset on
+const look = (n) => LOOKS[(n - 1) % LOOKS.length];
 let FOG = rgb(214, 228, 246), L = LOOKS[0], lightKey = '';
 const col = (a) => rgb(a[0] | 0, a[1] | 0, a[2] | 0);
 /** Blend the sky and light for distance z, easing in over the first stretch of each stage. */
 function setLight(z) {
-  const n = stageOf(z), t = n === 1 ? 1 : Math.round(smooth(0, 220, z - stageStart(n)) * 32) / 32, key = n + ':' + t;
+  const n = stageOf(z), t = n === 1 ? 1 : Math.round(smooth(0, 220, z % STAGE) * 32) / 32, key = n + ':' + t;
   if (key === lightKey) return; lightKey = key;
   const b = look(n), a = n === 1 ? b : look(n - 1); L = {};
   for (const k in b) L[k] = Array.isArray(b[k]) ? b[k].map((v, i) => lerp(a[k][i], v, t)) : lerp(a[k], b[k], t);
   FOG = col(L.fog);
   for (let i = 0; i < 256; i++) { LUT[i] = i * L.grade[0]; LUT[256 + i] = i * L.grade[1]; LUT[512 + i] = i * L.grade[2]; }
 }
-const LUT = new Uint8Array(768);
+const LUT = new Uint8Array(768), GLOW = 0xfe; // pixels with this alpha give off light, so grading leaves them alone
+const glow = (c) => ((c & 0xffffff) | (GLOW << 24)) >>> 0;
 function grade() {
   if (L.grade[0] + L.grade[1] + L.grade[2] > 2.999) return;
   const px = fb.px;
-  for (let i = 0; i < px.length; i++) { const c = px[i]; px[i] = 0xff000000 | (LUT[512 + ((c >> 16) & 255)] << 16) | (LUT[256 + ((c >> 8) & 255)] << 8) | LUT[c & 255]; }
+  for (let i = 0; i < px.length; i++) { const c = px[i]; px[i] = c >>> 24 === GLOW ? (c | 0xff000000) >>> 0 : 0xff000000 | (LUT[512 + ((c >> 16) & 255)] << 16) | (LUT[256 + ((c >> 8) & 255)] << 8) | LUT[c & 255]; }
 }
 const SNOW = noiseTex(256, 3, [8, 16, 32, 64, 128]), PEAK = noiseTex(512, 11, [4, 8, 16, 32, 64, 128]);
-const fogAt = (dz) => smooth(45, VIEW - 12, dz) * 256 | 0;
+const fogAt = (dz) => smooth(45 * L.view, (VIEW - 12) * L.view, dz) * 256 | 0;
 const rowZ = new Float32Array(4096), stepZ = new Float32Array(NS), stepClip = new Float32Array(NS);
 
 function makeCam(blend, g) {
@@ -1280,6 +1277,17 @@ let skyKey = '', skyPx = null;
 function sky(cam, t, drawLogo) {
   const { w: W, h: H, px } = fb, hor = Math.round(cam.sky), u = Math.min(H, W * 1.2) / 360, base = hor + Math.round(cam.alt * 112 * u), key = [W, H, hor, base, Math.round(cam.x * 1.3), lightKey].join();
   if (!drawLogo && key === skyKey) px.set(skyPx); else { paintSky(cam, hor, base, drawLogo); skyKey = drawLogo ? '' : key; if (!drawLogo) skyPx = px.slice(); }
+  if (L.clouds > 0.01) { // ragged cloud drifting across the moon
+    const dark = rgb(70, 82, 116), lit = rgb(150, 164, 200), mx = W * L.sx, my = hor * L.sy, rr = Math.min(W, H) * 0.3;
+    for (let y = 0; y < hor; y++) {
+      const row = (Math.floor(y / u * 1.5) & 255) * 256, row2 = (Math.floor(y / u * 3.2 + 90) & 255) * 256;
+      for (let x = 0; x < W; x++) {
+        const n = SNOW[row + (Math.floor(x / u * 0.55 + t * 9) & 255)] * 0.7 + SNOW[row2 + (Math.floor(x / u * 1.3 + t * 15) & 255)] * 0.3, a = smooth(0.36, 0.56, n) * L.clouds; if (a <= 0) continue;
+        const k = y * W + x, near = Math.max(0, 1 - Math.hypot(x - mx, y - my) / rr), c = mix(dark, lit, near * 256 | 0), o = px[k];
+        px[k] = o >>> 24 === GLOW ? glow(mix(o, rgb(LUT[c & 255], LUT[256 + ((c >> 8) & 255)], LUT[512 + ((c >> 16) & 255)]), a * 205 | 0)) : mix(o, c, a * 225 | 0);
+      }
+    }
+  }
   for (let x = 0; x < W; x++) { // rolling sea of fog where the slope vanishes
     const X = x / u + cam.x * 1.5, n = (peak(X * 0.8 + t * 5, 200, 20) + peak(X * 2.2 - t * 8, 300, 8)) * u;
     for (let y = Math.max(0, Math.round(base - n - 8 * u)); y < Math.min(H, base); y++) px[y * W + x] = mix(px[y * W + x], mix(FOG, rgb(255, 255, 255), 70), clamp((y - (base - n - 8 * u)) / (13 * u), 0, 1) * 250 * (1 - cam.alt * 0.7) | 0);
@@ -1301,13 +1309,13 @@ function paintSky(cam, hor, base, drawLogo) {
     const a = Math.abs(Math.sin(i * 127.1)) * 9301 % 1, b = Math.abs(Math.sin(i * 311.7)) * 4973 % 1, x = a * W | 0, y = b * b * hor * 0.9 | 0, f = L.stars * (1 - y / hor) * (120 + (i % 5) * 34);
     px[y * W + x] = mix(px[y * W + x], rgb(255, 255, 255), Math.min(256, f) | 0); if (i % 9 === 0 && x + 1 < W) px[y * W + x + 1] = px[y * W + x];
   }
-  if (L.aurora > 0) for (let x = 0; x < W; x++) for (const [o, amp, c] of [[0, 0.3, rgb(80, 255, 170)], [2.1, 0.16, rgb(150, 110, 255)]]) {
-    const u = x / W, foot = hor * (0.62 - amp + 0.1 * Math.sin(u * 7 + o) + 0.05 * Math.sin(u * 17 + o * 3)), len = hor * (0.3 + 0.1 * Math.sin(u * 23 + o)), ray = 0.6 + 0.4 * Math.sin(u * 90 + Math.sin(u * 31) * 3);
-    for (let y = Math.max(0, foot - len | 0); y < foot; y++) px[y * W + x] = mix(px[y * W + x], c, L.aurora * ray * 170 * ((y - foot + len) / len) ** 1.6 | 0);
-  }
   for (let y = 0; y < Math.min(hor, sy + R); y++) for (let x = Math.max(0, sx - R | 0); x < Math.min(W, sx + R); x++) {
     const r = Math.hypot(x - sx, y - sy), d = 1 - r / R;
-    if (d > 0) px[y * W + x] = mix(px[y * W + x], sunc, r < disc && (L.big > 0.05 || L.stars > 0.6) ? 250 : (d * d * d * 230) | 0);
+    if (d > 0) px[y * W + x] = mix(px[y * W + x], sunc, r < disc && L.big > 0.05 ? 250 : (d * d * d * 230) | 0);
+    if (r < disc && L.moon > 0.5) { // full moon with a few grey seas
+      const u = (x - sx) / disc, v = (y - sy) / disc, sea = Math.hypot(u + 0.3, v + 0.25) < 0.34 || Math.hypot(u - 0.28, v + 0.1) < 0.24 || Math.hypot(u + 0.05, v - 0.42) < 0.27 || Math.hypot(u - 0.5, v - 0.4) < 0.13;
+      px[y * W + x] = glow(mix(sunc, rgb(170, 180, 204), (sea ? 130 : 0) + (r > disc * 0.88 ? 60 : 0)));
+    }
   }
   if (drawLogo) drawLogo();
   const u = Math.min(H, W * 1.2) / 360;
@@ -1323,6 +1331,7 @@ function paintSky(cam, hor, base, drawLogo) {
       }
     }
   }
+  if (L.veil > 0) for (let y = 0; y < Math.min(H, base); y++) { const f = L.veil * smooth(0.1, 0.95, y / hor) * 256 | 0; if (f) for (let k = y * W; k < (y + 1) * W; k++) if (px[k] >>> 24 !== GLOW) px[k] = mix(px[k], FOG, f); }
 }
 
 function ground(cam, g) {
@@ -1411,6 +1420,7 @@ function scene(cam, g, o) {
     const dz = q.z - cam.z, k = cam.f / dz, x = cam.cx + (q.x - cam.x) * k, clipY = clipAt(dz), fog = fogAt(dz);
     if (q.life) { const y = cam.gy + (cam.y - q.y) * k; soft(x, y, q.r * k * (1 + q.t * 2), q.r * k * (1 + q.t * 2), rgb(250, 253, 255), 235 * (1 - q.t / q.life), clipY); continue; }
     const y = cam.gy + (cam.y - hill(q.z)) * k;
+    if (fog > 251 && L.view < 0.99) continue; // lost in the murk
     if (q.type === 'jump') { kicker(cam, q, clipAt(Math.max(0.7, dz))); continue; }
     if (Math.abs(x - fb.w / 2) > fb.w / 2 + k * 5) continue;
     const op = { fog, fogc: FOG, clipY };
@@ -1465,12 +1475,14 @@ function player(cam, g, o) {
   flush(cam, { pix: 2, flat: ch.unlocked ? 0 : rgb(5, 6, 10), alpha: p.safe > 0 && Math.floor(g.t * 14) % 2 ? 0.45 : 1 });
 }
 
-const R = rng(5), FL = Array.from({ length: 120 }, () => [R(), R(), 0.4 + R() * 0.6]);
-function snowfall(t, v, drift) {
-  const { w: W, h: H } = fb;
-  for (const [a, b, d] of FL) {
-    const q = (b + t * (0.05 + v * 0.012) * d) % 1, spread = 1 + q * v * 0.02, x = (((a - 0.5) * spread + 0.5 + Math.sin(t * d + a * 9) * 0.01 - drift * 0.01 * d * t * 0) % 1 + 1) % 1 * W, y = q * H, len = 1 + v * 0.09 * d;
-    for (let i = 0; i < len; i++) { const X = Math.round(x + (a - 0.5) * i * 0.8), Y = Math.round(y + i); if (X >= 0 && X < W && Y >= 0 && Y < H) fb.px[Y * W + X] = mix(fb.px[Y * W + X], rgb(255, 255, 255), 90 + d * 120 | 0); }
+const R = rng(5), FL = Array.from({ length: 560 }, () => [R(), R(), 0.4 + R() * 0.6]);
+/** A few flakes always drift by; a snowstorm brings many more, bigger and blown sideways. */
+function snowfall(t, v) {
+  const { w: W, h: H } = fb, n = 120 + L.snow * 440 | 0, white = mix(rgb(255, 255, 255), rgb(176, 190, 226), L.snow * 256 | 0);
+  for (let f = 0; f < n; f++) {
+    const [a, b, d] = FL[f], storm = f >= 120, q = (b + t * (0.05 + v * 0.012 + (storm ? 0.22 : 0)) * d) % 1, spread = 1 + q * v * 0.02;
+    const x = (((a - 0.5) * spread + 0.5 + Math.sin(t * d + a * 9) * 0.01 + L.snow * t * 0.09 * d) % 1 + 1) % 1 * W, y = q * H, len = 1 + v * 0.09 * d, big = storm && d > 0.8 ? 2 : 1;
+    for (let i = 0; i < len; i++) for (let w = 0; w < big; w++) { const X = Math.round(x + (a - 0.5 + L.snow * 0.35) * i * 0.8) + w, Y = Math.round(y + i); if (X >= 0 && X < W && Y >= 0 && Y < H) fb.px[Y * W + X] = mix(fb.px[Y * W + X], white, 90 + d * 120 | 0); }
   }
 }
 
@@ -1549,9 +1561,9 @@ const playing = () => S.mode === 'run' && !S.menu;
 
 function start() {
   if (!CHARACTERS[S.char].unlocked) { S.deny = 0.5; fx('deny'); return; }
-  clearInput(); S.g = newRun(undefined, CHARACTERS[S.char].goofy); go('intro'); fx('start'); play('none');
+  clearInput(); S.g = newRun(undefined, CHARACTERS[S.char]); go('intro'); fx('start'); play('none');
 }
-function retry() { clearInput(); S.g = newRun(undefined, CHARACTERS[S.char].goofy); go('intro'); S.mt = 0.7; fx('start'); play('none'); }
+function retry() { clearInput(); S.g = newRun(undefined, CHARACTERS[S.char]); go('intro'); S.mt = 0.7; fx('start'); play('none'); }
 function toTitle() { clearInput(); S.g = newRun(1); go('title'); play('title'); fx('blip'); }
 function pick(d) { S.char = (S.char + d + CHARACTERS.length) % CHARACTERS.length; fx('blip'); }
 function pause(on) { if (on && !playing()) return; clearInput(); S.menu = on ? 'pause' : null; S.sel = 0; fx('blip'); }
@@ -1644,9 +1656,9 @@ function menuUI() {
 
 function hud() {
   const g = S.g, W = fb.w, H = fb.h, a = smooth(2.2, 2.8, S.mode === 'intro' ? S.mt : 9); if (!a) return;
-  text('SCORE', 8, 8, DIM); text(num(total(g)), 8, 19, WHITE, { k: 2 }); text(num(g.dist || 0) + 'M', 8, 40, GOLD); text('STAGE ' + g.stage, 8, 52, DIM);
+  text('SCORE', 8, 8, DIM); text(num(total(g)), 8, 19, WHITE, { k: 2 }); text(num(g.dist || 0) + 'M', 8, 40, GOLD);
   for (let i = 0; i < MAX_WIPES; i++) { // one little board per wipeout left
-    const x = 8 + i * 12, y = 64, on = i < MAX_WIPES - g.wipes, c = on ? (MAX_WIPES - g.wipes === 1 && Math.floor(g.t * 4) % 2 ? rgb(255, 80, 60) : rgb(255, 206, 60)) : rgb(62, 78, 116);
+    const x = 8 + i * 12, y = 54, on = i < MAX_WIPES - g.wipes, c = on ? (MAX_WIPES - g.wipes === 1 && Math.floor(g.t * 4) % 2 ? rgb(255, 80, 60) : rgb(255, 206, 60)) : rgb(62, 78, 116);
     rect(x, y + 1, 8, 16, INK); rect(x + 1, y, 6, 18, INK); rect(x + 1, y + 2, 6, 14, c); rect(x + 2, y + 1, 4, 16, c); if (on) { rect(x + 2, y + 5, 4, 2, INK); rect(x + 2, y + 11, 4, 2, INK); }
   }
   const mw = W < 400 ? 76 : 120, mh = W < 400 ? 28 : 38; mirror(Math.round(W / 2 - mw / 2), 8, mw, mh, g);
@@ -1707,7 +1719,7 @@ function draw() {
   let av = 0;
   if (S.mode === 'intro') av = 0.17 * smooth(0.9, 1.7, t) * (1 - smooth(2.3, 3.4, t)); else if (S.mode === 'run') av = 0.34 * Math.pow(clamp(1 - g.gap / 32, 0, 1), 1.2); else if (S.mode === 'buried') av = lerp(0.34, 1.05, smooth(0, 1.3, t)); else if (S.mode === 'over') av = 1;
   avalanche(av, S.t); grade();
-  if (S.mode !== 'over') { speech(); snowfall(S.t, S.mode === 'run' ? g.p.v : 2, 0); }
+  if (S.mode !== 'over') { speech(); snowfall(S.t, S.mode === 'run' ? g.p.v : 2); }
   if (S.mode === 'title' && !S.menu) titleUI(); if (S.mode === 'intro') introUI(); if (S.mode === 'run') hud(); if (S.mode === 'over') overUI();
   if (S.menu) { btns = []; menuUI(); }
   cx.putImageData(img, 0, 0);
