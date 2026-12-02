@@ -1419,6 +1419,8 @@ function titleUI() {
   gear(W - 22, y + 6, 11, () => openMenu('options'));
 }
 
+const REPO = 'https://github.com/ben-bombs/ben-bombs.github.io';
+function openLink() { if (S.link) { const u = S.link; S.link = null; window.open(u, '_blank', 'noopener'); } }
 const LABEL = { fast: 'SPEED UP', slow: 'SLOW DOWN', left: 'GO LEFT', right: 'GO RIGHT', jump: 'JUMP', spinL: 'SPIN LEFT', spinR: 'SPIN RIGHT', front: 'FRONTFLIP', back: 'BACKFLIP' };
 function box(title, w, h) { const W = fb.w, H = fb.h; w = Math.min(W - 12, w); h = Math.min(H - 8, h); const x = Math.round((W - w) / 2), y = Math.round((H - h) / 2); tint(0, 0, W, H, rgb(6, 12, 34), 120); panel(x, y, w, h); text(title, W / 2, y + 12, GOLD, { k: 2, align: 0.5 }); return { x, y, w, h }; }
 function slider(b, y, label, key) {
@@ -1446,9 +1448,11 @@ function menuUI() {
     if (!input.touch) btn('RESET KEYS', W / 2 + 12, by, () => { save.keys = { ...DEFAULT_KEYS }; persist(); fx('blip'); });
     btn('BACK', b.x + b.w - 16, by, () => openMenu(S.mode === 'title' ? null : 'pause'), { align: 1 });
   } else if (m === 'credits') {
-    const b = box('CREDITS', 340, 250); let y = b.y + 44;
-    for (const [a, c] of [['STARRING', 'BEN + DALLIN'], ['GAME BY', 'BEN BOMBS'], ['TITLE MUSIC', 'GYMNOPEDIE NO.1'], ['', 'ERIK SATIE, 1888'], ['RUN MUSIC', 'BOMB DROP'], ['CODED WITH', 'CLAUDE']]) { text(a, b.x + 16, y, DIM); text(c, b.x + b.w - 16, y, WHITE, { align: 1 }); y += a || c ? 22 : 0; }
-    text('NO MOOSE WERE HARMED', W / 2, y + 8, GOLD, { align: 0.5 }); btn('BACK', W / 2, b.y + b.h - 20, () => openMenu(null));
+    const b = box('CREDITS', 340, 280); let y = b.y + 44; btn('BACK', W / 2, b.y + b.h - 20, () => openMenu(null));
+    for (const [a, c] of [['STARRING', 'BEN + DALLIN'], ['GAME BY', 'BEN BOMBS'], ['TITLE MUSIC', 'GYMNOPEDIE NO.1'], ['', 'ERIK SATIE, 1888'], ['RUN MUSIC', 'BOMB DROP'], ['CODE BY', 'DRWILL99']]) { text(a, b.x + 16, y, DIM); text(c, b.x + b.w - 16, y, WHITE, { align: 1 }); y += a || c ? 22 : 0; }
+    const go = () => { S.link = REPO; fx('blip'); };
+    btn('GITHUB.COM/BEN-BOMBS', W / 2, y + 4, go, { c: GOLD, pad: 3 }); btn('/BEN-BOMBS.GITHUB.IO', W / 2, y + 17, go, { c: GOLD, pad: 3, nav: false });
+    text('NO MOOSE WERE HARMED', W / 2, y + 40, DIM, { align: 0.5 });
   } else if (m === 'scores') {
     const b = box('SCOREBOARD', 340, 310); scoreRows(b.x, b.w, b.y + 44, 20);
     text(`RUNS ${num(save.runs)}   TOTAL ${num(save.meters / 1000)}KM`, W / 2, b.y + b.h - 44, DIM, { align: 0.5 }); btn('BACK', W / 2, b.y + b.h - 20, () => openMenu('options'));
@@ -1527,7 +1531,7 @@ const hit = (b, [x, y]) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.
 const toFb = (x, y) => [x * dpr / scale, y * dpr / scale];
 
 bindInput(cv, {
-  playing, any: () => { unlock(); if (S.mode === 'title') play('title'); }, blur: () => pause(true), repeat: () => S.entering && S.mode === 'over',
+  playing, any: () => { unlock(); openLink(); if (S.mode === 'title') play('title'); }, blur: () => pause(true), repeat: () => S.entering && S.mode === 'over',
   tap(x, y) { S.kb = false; const q = toFb(x, y); S.hot = input.touch ? null : q; const b = btns.findLast((v) => hit(v, q)); if (b) { b.fn(); return true; } return !playing(); },
   move(x, y) { S.kb = false; S.hot = input.touch ? null : toFb(x, y); },
   key(e) {
@@ -1540,7 +1544,7 @@ bindInput(cv, {
       if (c === 'Escape' || (c === 'KeyP' && S.menu === 'pause')) { if (S.menu === 'pause') pause(false); else if (S.menu) openMenu(S.menu === 'scores' ? 'options' : S.mode === 'title' ? null : 'pause'); else toTitle(); return true; }
       if (['ArrowDown', 'ArrowRight', 'Tab', 'KeyS', 'KeyD'].includes(c)) { S.sel = S.kb ? (S.sel + 1) % n.length : 0; S.kb = true; fx('blip'); return true; }
       if (['ArrowUp', 'ArrowLeft', 'KeyW', 'KeyA'].includes(c)) { S.sel = S.kb ? (S.sel + n.length - 1) % n.length : 0; S.kb = true; fx('blip'); return true; }
-      if (c === 'Enter' || c === 'Space') { n[S.kb ? S.sel : 0]?.fn(); return true; }
+      if (c === 'Enter' || c === 'Space') { n[S.kb ? S.sel : 0]?.fn(); openLink(); return true; }
       return false;
     }
     if (S.mode === 'title') {
