@@ -473,8 +473,11 @@ const m7 = (() => {
 const { clamp, lerp, smooth, rng } = m2;
 const { input, held } = m5;
 const { fx } = m6;
-
-const hill = (z) => -9 * smooth(4, 60, z) + smooth(90, 320, z) * (Math.sin(z * 0.043) * 1.15 + Math.sin(z * 0.019 + 1) * 1.9);
+const DROP = 0.3, ease = (a, b, z) => { const t = clamp((z - a) / (b - a), 0, 1); return (b - a) * (t ** 3 - t ** 4 / 2) + Math.max(0, z - b); };
+const steep = (z) => DROP * smooth(2.2, 9, z) * (1 - smooth(130, 330, z));
+/** Half-width of the summit ridge; beyond it there is only sky and cloud. */
+const ridgeW = (z) => (z < 3 ? 3 + Math.max(0, -z) * 0.5 : z < 15 ? 3 + (z - 3) * 0.5 : 9 + (z - 15) * 0.75);
+const hill = (z) => -DROP * (ease(2.2, 9, z) - ease(130, 330, z)) + smooth(260, 460, z) * (Math.sin(z * 0.043) * 1.15 + Math.sin(z * 0.019 + 1) * 1.9);
 const mid = (z) => smooth(120, 520, z) * (Math.sin(z * 0.0046) * 15 + Math.sin(z * 0.0021 + 0.6) * 11);
 const halfW = (z) => lerp(21, 15.5, smooth(300, 6000, z)) + Math.sin(z * 0.006) * 2.5;
 const G = 15.5, PI = Math.PI;
@@ -554,30 +557,40 @@ function turn(p, key, dir, q, unit, rate, dt) {
   return Math.abs(d) > 1e-4;
 }
 
+const isSwitch = (yaw) => Math.abs(Math.round(yaw / PI)) % 2 === 1;
+/**
+ * Riders are regular (left foot forward), so turning left opens the chest downhill: frontside.
+ * Riding switch mirrors that. A spinning frontflip is a misty, a spinning backflip is a rodeo.
+ */
+function trickName(flips, turns, sw) {
+  const f = Math.abs(flips), many = ['', '', 'DOUBLE ', 'TRIPLE ', 'QUAD '][Math.min(4, f)], pre = sw ? 'SWITCH ' : '';
+  if (!turns) return pre + many + (flips > 0 ? 'FRONTFLIP' : 'BACKFLIP');
+  const side = (turns < 0) !== sw ? 'FRONTSIDE ' : 'BACKSIDE ';
+  return pre + many + side + (f ? (flips > 0 ? 'MISTY ' : 'RODEO ') : '') + Math.abs(turns) * 180;
+}
+
 function land(g) {
-  const p = g.p, hard = clamp(-p.vy / 14, 0.25, 1), ye = Math.abs(p.yaw - Math.round(p.yaw / PI) * PI), fe = Math.abs(p.flip - Math.round(p.flip / (2 * PI)) * 2 * PI);
+  const p = g.p, hard = clamp(-(p.vy + steep(p.z) * p.v) / 14, 0.25, 1), ye = Math.abs(p.yaw - Math.round(p.yaw / PI) * PI), fe = Math.abs(p.flip - Math.round(p.flip / (2 * PI)) * 2 * PI);
   p.air = false; p.vy = 0; fx('land', hard); burst(g, p.x, p.y, p.z, 8 + hard * 22 | 0, 6, 2.5); g.shake = Math.max(g.shake, hard * 0.4);
-  const flips = Math.round(p.flip / (2 * PI)), halves = Math.abs(Math.round((p.yaw - p.yaw0) / PI));
+  const flips = Math.round(p.flip / (2 * PI)), turns = Math.round((p.yaw - p.yaw0) / PI), halves = Math.abs(turns);
   p.flip = p.flipT = 0; p.yawT = Math.round(p.yaw / PI) * PI;
   if (fe > 0.95) return wipeout(g, 'UNDER ROTATED');
-  if (ye > 1.05) return wipeout(g, 'LANDED SIDEWAYS');
+  if (ye > 1.05) return wipeout(g, 'CAUGHT AN EDGE');
   p.yaw = p.yawT; input.flipTap = 0;
-  const parts = [], f = Math.abs(flips);
-  if (f) parts.push((['', '', 'DOUBLE ', 'TRIPLE ', 'QUAD '][Math.min(4, f)]) + (flips > 0 ? 'FRONTFLIP' : 'BACKFLIP'));
-  if (halves) parts.push(String(halves * 180));
+  const f = Math.abs(flips), sw = isSwitch(p.yaw0);
   let pts = f * f * 400 + halves * halves * 60 + halves * 60;
   if (f && halves) pts *= 1.5;
   if (pts) {
     g.combo = g.comboT > 0 ? Math.min(g.combo + 1, 8) : 1; g.comboT = 6;
     pts = Math.round(pts * (1 + (g.combo - 1) * 0.5) / 10) * 10; g.score += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts);
-    say(g, parts.join(' ') + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves);
+    say(g, trickName(flips, turns, sw) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves);
     p.v = Math.min(g.vmax * 1.12, p.v + 3 + f * 2); g.gap += 4 + f * 4;
-  } else if (p.airT > 1.1) { const a = Math.round(p.airT * 10) * 10; g.score += a; say(g, 'BIG AIR', 0, a); }
+  } else if (p.airT > 1.1) { const a = Math.round(p.airT * 10) * 10; g.score += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); }
 }
 
 function tick(g, dt) {
   const p = g.p; g.t += dt;
-  const d = Math.max(0, p.z), vmax = (g.vmax = lerp(29, 43, smooth(0, 7000, d))), vmin = 11;
+  const d = Math.max(0, p.z), pace = lerp(29, 43, smooth(0, 7000, d)), vmax = (g.vmax = pace * 1.08), vmin = 11, fall = steep(p.z) * p.v;
   let steer = clamp((held('right') ? 1 : 0) - (held('left') ? 1 : 0) + input.steer, -1, 1), thr = clamp((held('fast') ? 1 : 0) - (held('slow') ? 1 : 0) + input.throttle, -1, 1);
   if (input.touch && !thr) thr = 0.45; // no W key on a phone, so cruise a little faster
   g.steer = steer;
@@ -590,7 +603,7 @@ function tick(g, dt) {
     if (Math.random() < dt * 40) burst(g, p.x, p.y + 0.3, p.z, 1, 5, 3);
     if (p.wipe <= 0) { p.wipe = 0; p.safe = 1.7; p.yaw = p.yawT = 0; p.flip = p.flipT = 0; p.v = 9; p.vy = 0; input.flipTap = 0; }
   } else if (!p.air) {
-    const cruise = vmax * 0.77, tgt = thr >= 0 ? lerp(cruise, vmax, thr) : lerp(cruise, vmin, -thr);
+    const cruise = pace * 0.77, tgt = thr >= 0 ? lerp(cruise, vmax, thr) : lerp(cruise, vmin, -thr);
     p.v += clamp(tgt - p.v, -14 * dt, (p.v < 16 ? 11 : 6) * dt) - Math.abs(steer) * dt * 1.1;
   }
   const grip = p.air ? 1.5 : 7.5;
@@ -598,10 +611,10 @@ function tick(g, dt) {
   p.x += p.vx * dt; p.z += p.v * dt;
   const c = mid(p.z), w = halfW(p.z) + 5;
   if (Math.abs(p.x - c) > w - 4 && !p.air && p.wipe <= 0) p.v = Math.max(vmin, p.v - 16 * dt); // deep powder
-  p.x = clamp(p.x, c - w, c + w);
+  p.x = clamp(p.x, c - w, c + w); if (p.z < 60) p.x = clamp(p.x, 1 - ridgeW(p.z), ridgeW(p.z) - 1);
 
   const ramp = rampAt(g, p.x, p.z), floor = hill(p.z) + (ramp ? ramp.h * ((p.z - ramp.z) / ramp.l) ** 1.35 : 0);
-  const launch = (vy, s) => { p.air = true; p.airT = 0; p.vy = vy; p.yaw0 = Math.round(p.yaw / PI) * PI; p.flip = p.flipT = 0; input.flipTap = 0; input.jump = 0; input.spinQ = input.flipQ = 0; fx(s); burst(g, p.x, p.y, p.z, 8, 4, 2); };
+  const launch = (vy, s) => { p.air = true; p.gSpin = 0; p.airT = 0; p.vy = vy - fall; p.yaw0 = Math.round(p.yaw / PI) * PI; p.flip = p.flipT = 0; input.flipTap = 0; input.jump = 0; input.spinQ = input.flipQ = 0; fx(s); burst(g, p.x, p.y, p.z, 8, 4, 2); };
   if (!p.air) {
     if (p.wipe <= 0 && input.flipTap) { wipeout(g, 'FLIPPED ON THE GROUND'); input.flipTap = 0; }
     if (g.ramp && !ramp && p.wipe <= 0 && p.z > g.ramp.z + g.ramp.l) launch(g.ramp.vy * clamp(0.62 + p.v / 75, 0.75, 1.15) + (input.jump > 0 ? 2.2 : 0), 'launch');
@@ -615,13 +628,16 @@ function tick(g, dt) {
     if (p.wipe <= 0) { turn(p, 'yaw', spin, input.spinQ, PI, 7.4, dt); turn(p, 'flip', flip, input.flipQ, 2 * PI, 6.9, dt); if (p.flip && !p.flipSnd) fx('spin'); p.flipSnd = !!p.flip; }
     if (p.y <= floor) { p.y = floor; if (p.wipe > 0) { p.air = false; p.vy = 0; } else land(g); }
   } else if (p.wipe <= 0) {
-    const a = p.yaw, going = turn(p, 'yaw', spin, 0, PI, 7, dt); p.gSpin += Math.abs(p.yaw - a);
+    const a = p.yaw, going = turn(p, 'yaw', spin, 0, PI, 7, dt); p.gSpin += p.yaw - a;
     if (going) p.v = Math.max(vmin, p.v - 1.5 * dt);
-    if (p.gSpin > 2 * PI - 0.05) { p.gSpin = 0; g.score += 50; say(g, 'BUTTER 360', 0, 50); } else if (!going) p.gSpin = 0;
+    if (!going && p.gSpin) { // a half turn on snow is a revert; a full turn or more is a flatspin
+      const n = Math.abs(Math.round(p.gSpin / PI)), pts = n > 1 ? n * 25 : 10; p.gSpin = 0;
+      if (n) { g.score += pts; say(g, n > 1 ? 'FLATSPIN ' + n * 180 : 'REVERT', 0, pts); }
+    }
   }
   input.spinQ = input.flipQ = 0;
   p.crouch = lerp(p.crouch, p.air ? 0.75 : 0.38 + thr * 0.3 + Math.abs(steer) * 0.15, 1 - Math.exp(-9 * dt));
-  p.grab = lerp(p.grab, p.air && p.airT > 0.25 && p.vy > -8 ? 1 : 0, 1 - Math.exp(-8 * dt));
+  p.grab = lerp(p.grab, p.air && p.airT > 0.25 && p.vy + fall > -8 ? 1 : 0, 1 - Math.exp(-8 * dt));
   p.lean = lerp(p.lean, p.air ? steer * 0.15 : clamp(p.vx / 26, -0.75, 0.75), 1 - Math.exp(-10 * dt));
   if (!p.air) {
     const i = Math.floor(p.z * 5); for (let k = g.lastT ?? i; k <= i; k++) { g.trail[k & 2047] = p.x; g.trailW[k & 2047] = 0.1 + Math.abs(p.lean) * 0.25 + Math.abs(Math.sin(p.yaw)) * 0.6 + (p.wipe > 0 ? 0.5 : 0); } g.lastT = i + 1;
@@ -644,14 +660,14 @@ function tick(g, dt) {
   g.parts = g.parts.filter((q) => q.t < q.life);
   for (const m of g.msgs) m.t += dt; g.msgs = g.msgs.filter((m) => m.t < 1.9);
   spawn(g);
-  const av = vmax * (lerp(0.7, 0.8, smooth(0, 900, d)) + 0.13 * smooth(900, 9000, d));
+  const av = pace * (lerp(0.7, 0.8, smooth(0, 900, d)) + 0.13 * smooth(900, 9000, d));
   g.gap = Math.min(120, g.gap - (av - p.v) * dt);
   if (g.gap <= 0) { g.gap = 0; g.dead = true; }
   g.dist = Math.floor(d);
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { hill, mid, halfW, newRun, say, burst, tick, total };
+return { steep, ridgeW, hill, mid, halfW, newRun, say, burst, trickName, tick, total };
 })();
 const m9 = (() => {
 const { fb, rgb, clamp, lerp, smooth } = m2;
@@ -1055,7 +1071,7 @@ return { SPR, buildSprites };
 })();
 const m10 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth, noiseTex, sprite, soft, rng } = m2;
-const { hill, mid, halfW } = m7;
+const { hill, mid, halfW, steep, ridgeW } = m7;
 const { SPR } = m8;
 const { begin, rider, flush, STAND, ridePose, lerpPose, CHARACTERS } = m9;
 const { text, WHITE, RED } = m3;
@@ -1068,8 +1084,9 @@ const rowZ = new Float32Array(4096), stepZ = new Float32Array(NS), stepClip = ne
 function makeCam(blend, g) {
   const b = smooth(0, 1, blend), W = fb.w, H = fb.h, p = g.p, tall = H > W * 1.15, f = Math.min(H, W * 1.2);
   const back = lerp(tall ? 1.42 : 1.3, tall ? 7.2 : 6.6, b), z = p.z - back;
-  const ride = hill(p.z - 2) + 3.35 + Math.max(0, p.y - hill(p.z)) * 0.55;
-  return { x: lerp(p.x + (tall ? 0.12 : 0.235), lerp(p.x, mid(p.z), 0.1), b), z, y: lerp(1.66, Math.max(ride, hill(z + 1) + 1.6), b), f: f * lerp(0.98, 0.92, b), cx: W / 2, gy: H * lerp(tall ? 0.39 : 0.39, tall ? 0.36 : 0.33, b), sky: H * lerp(tall ? 0.39 : 0.39, tall ? 0.36 : 0.33, b), back };
+  const st = steep(p.z + 4), ride = hill(p.z - 2) + 3.35 + st * 4 + Math.max(0, p.y - hill(p.z)) * 0.55;
+  const gy = H * lerp(0.39, tall ? 0.36 : 0.33, b) - b * st * f * 0.62; // tilt down the steep face
+  return { x: lerp(p.x + (tall ? 0.12 : 0.235), lerp(p.x, mid(p.z), 0.1), b), z, y: lerp(1.66, Math.max(ride, hill(z + 1) + 1.6), b), f: f * lerp(0.98, 0.92, b), cx: W / 2, gy, sky: gy, alt: 1 - smooth(20, 340, p.z), back };
 }
 
 const peak = (x, seed, amp) => { const u = ((x % 512) + 512) % 512, i = u | 0; return lerp(PEAK[seed * 512 + i], PEAK[seed * 512 + ((i + 1) & 511)], u - i) * amp; };
@@ -1081,30 +1098,37 @@ function ridge(X, layer) { // jagged alpine skyline made of overlapping triangul
 
 let skyKey = '', skyPx = null;
 function sky(cam, t, drawLogo) {
-  const { w: W, h: H, px } = fb, hor = Math.round(cam.sky), key = [W, H, hor, Math.round(cam.x * 1.3)].join();
-  if (!drawLogo && key === skyKey) px.set(skyPx); else { paintSky(cam, hor, drawLogo); skyKey = drawLogo ? '' : key; if (!drawLogo) skyPx = px.slice(); }
-  const u = Math.min(H, W * 1.2) / 360;
+  const { w: W, h: H, px } = fb, hor = Math.round(cam.sky), u = Math.min(H, W * 1.2) / 360, base = hor + Math.round(cam.alt * 112 * u), key = [W, H, hor, base, Math.round(cam.x * 1.3)].join();
+  if (!drawLogo && key === skyKey) px.set(skyPx); else { paintSky(cam, hor, base, drawLogo); skyKey = drawLogo ? '' : key; if (!drawLogo) skyPx = px.slice(); }
   for (let x = 0; x < W; x++) { // rolling sea of fog where the slope vanishes
     const X = x / u + cam.x * 1.5, n = (peak(X * 0.8 + t * 5, 200, 20) + peak(X * 2.2 - t * 8, 300, 8)) * u;
-    for (let y = Math.max(0, Math.round(hor - n - 8 * u)); y < hor; y++) px[y * W + x] = mix(px[y * W + x], rgb(226, 237, 250), clamp((y - (hor - n - 8 * u)) / (13 * u), 0, 1) * 250 | 0);
+    for (let y = Math.max(0, Math.round(base - n - 8 * u)); y < Math.min(H, base); y++) px[y * W + x] = mix(px[y * W + x], rgb(226, 237, 250), clamp((y - (base - n - 8 * u)) / (13 * u), 0, 1) * 250 * (1 - cam.alt * 0.7) | 0);
   }
 }
-function paintSky(cam, hor, drawLogo) {
+function paintSky(cam, hor, base, drawLogo) {
   const { w: W, h: H, px } = fb, top = rgb(20, 84, 196), low = rgb(158, 212, 250);
-  for (let y = 0; y < H; y++) px.fill(y < hor ? mix(top, low, Math.min(256, Math.pow(y / hor, 1.25) * 256) | 0) : FOG, y * W, y * W + W);
+  for (let y = 0; y < H; y++) px.fill(y < hor ? mix(top, low, Math.min(256, Math.pow(y / hor, 1.25) * 256) | 0) : y < base ? mix(low, FOG, ((y - hor) / (base - hor)) * 256 | 0) : FOG, y * W, y * W + W);
+  if (cam.alt > 0) for (let y = hor; y < H; y++) { // looking down on a hazy valley and broken cloud
+    const q = (y - hor) / (H - hor), d = 1500 / (y - hor + 5), row = (Math.floor(d * 2.6) & 255) * 256, a = cam.alt * 256 | 0;
+    const haze = mix(rgb(176, 214, 248), rgb(74, 124, 196), Math.min(256, q * 560) | 0);
+    for (let x = 0; x < W; x++) {
+      const n = SNOW[row + (Math.floor((x - W / 2) * d * 0.02 + cam.x * 0.2 + 4096) & 255)];
+      px[y * W + x] = mix(px[y * W + x], mix(haze, n > 0.6 ? rgb(255, 255, 255) : rgb(206, 226, 250), smooth(0.43, 0.6, n) * 236 | 0), a);
+    }
+  }
   const sx = W * 0.1, sy = hor * 0.16, R = Math.min(W, H) * 0.5;
   for (let y = 0; y < Math.min(hor, sy + R); y++) for (let x = 0; x < Math.min(W, sx + R); x++) { const d = 1 - Math.hypot(x - sx, y - sy) / R; if (d > 0) px[y * W + x] = mix(px[y * W + x], rgb(255, 250, 226), (d * d * d * 230) | 0); }
   if (drawLogo) drawLogo();
   const u = Math.min(H, W * 1.2) / 360;
   for (const [layer, hgt, par, haze] of [[1, 92, 0.5, 120], [0, 56, 1.3, 70]]) {
     for (let x = 0; x < W; x++) {
-      const X = (x - W / 2) / u + cam.x * par + layer * 300 + 900, e = ridge(X, layer), h = (e * hgt + peak(X * 2, 40 + layer * 60, 12) - 6) * u, y0 = Math.max(0, Math.round(hor - h));
+      const X = (x - W / 2) / u + cam.x * par + layer * 300 + 900, e = ridge(X, layer), h = (e * hgt + peak(X * 2, 40 + layer * 60, 12) - 6) * u * (1 - cam.alt * 0.24), y0 = Math.max(0, Math.round(base - h));
       const sl = ridge(X + 2, layer) - ridge(X - 2, layer);
-      for (let y = y0; y < hor; y++) {
+      for (let y = y0; y < Math.min(H, base); y++) {
         const dn = (y - y0) / u, n = PEAK[((dn * 3 + layer * 99) & 511) * 512 + ((X * 4 + dn * (sl > 0 ? -2 : 2)) & 511)], lit = sl > 0 ? 1 : 0.0;
         const rock = n > 0.54 + (1 - dn / 60) * 0.07;
         let c = rock ? (lit ? rgb(112, 124, 152) : rgb(62, 80, 122)) : (lit ? rgb(246, 250, 255) : rgb(148, 178, 224));
-        px[y * W + x] = mix(c, FOG, Math.min(256, haze + Math.pow((y - y0) / Math.max(1, hor - y0 + 8), 2) * 170) | 0);
+        px[y * W + x] = mix(c, px[y * W + x], Math.min(256, haze * (1 - cam.alt * 0.7) + Math.pow((y - y0) / Math.max(1, base - y0 + 8 * (1 - cam.alt)), 2) * (170 + cam.alt * 90)) | 0);
       }
     }
   }
@@ -1123,17 +1147,21 @@ function ground(cam, g) {
   const ramp = new Uint32Array(64);
   for (let y = Math.max(0, Math.floor(minY)); y < H; y++) {
     const d = rowZ[y]; if (!d) continue;
-    const wz = cam.z + d, fog = fogAt(d), sl = (hill(wz + 1.5) - hill(wz - 1.5)) * 0.9, m = d / cam.f;
+    const wz = cam.z + d, fog = fogAt(d), sl = (hill(wz + 1.5) - hill(wz - 1.5) + steep(wz) * 3) * 0.9 - steep(wz) * 0.3, m = d / cam.f;
     for (let i = 0; i < 64; i++) { const t = clamp(i / 63 + sl, 0, 1); ramp[i] = mix(rgb(lerp(164, 255, t) | 0, lerp(194, 255, t) | 0, lerp(236, 255, t) | 0), FOG, fog); }
     const tx = Math.max(0.035, 2 ** Math.ceil(Math.log2(m))), tz = Math.max(0.05, 2 ** Math.ceil(Math.log2(Math.max(d * m / Math.max(1, cam.y - hill(wz)), Math.abs((rowZ[y - 1] || d) - d)) + 1e-4)));
     const vz = (Math.floor(wz / tz) & 255) * 256, vb = (Math.floor(wz / 1.1) & 255) * 256, c = mid(wz), hw = halfW(wz), inv = 1 / tx, amp = 30 * (1 - smooth(20, 120, d)) + 5;
-    const groom = wz > 8 ? smooth(60, 8, d) * smooth(420, 260, wz) * smooth(0.075, 0.025, m) : 0;
+    const groom = wz > 30 ? smooth(60, 8, d) * smooth(420, 260, wz) * smooth(0.075, 0.025, m) : 0;
     let x = cam.x - cam.cx * m, k = y * W;
+    const rw = wz < 210 ? ridgeW(wz) + (SNOW[(Math.floor(wz * 9) & 255) * 256] - 0.5) * 1.1 : 1e9, rock = mix(rgb(70, 82, 112), FOG, fog);
     for (let i = 0; i < W; i++, k++, x += m) {
+      const edge = rw - Math.abs(x); if (edge < 0) continue; // off the ridge: leave the sky showing
       const n = SNOW[vz + (Math.floor(x * inv) & 255)], b = SNOW[vb + (Math.floor(x * 1.3) & 255)], off = Math.abs(x - c) - hw;
       let s = 43 + (n - 0.5) * amp + (b - 0.5) * 22;
       if (off > 0) s -= Math.min(9, off * 3) - (b > 0.56 ? 8 : 0);
       else if (groom) s -= (((x * 4.4) % 1 + 1) % 1 < 0.42 ? 9 : 0) * groom;
+      if (edge < 0.2 + (n - 0.35) * 1.5) { px[k] = rock; continue; }
+      if (edge < 1.4) s -= (1.4 - edge) * (x > 0 ? 24 : 9); // the ridge rolls over, shaded on the far side from the sun
       px[k] = ramp[s < 0 ? 0 : s > 63 ? 63 : s | 0];
     }
     const ti = Math.floor(wz * 5), tr = g.trail[ti & 2047];
@@ -1214,6 +1242,7 @@ function player(cam, g, o) {
   const p = g.p, k = cam.f / (p.z - cam.z), X = cam.cx + (p.x - cam.x) * k, gy = cam.gy + (cam.y - hill(p.z)) * k, up = p.y - hill(p.z);
   const ch = CHARACTERS[o.char], bl = o.pose, s = 1.08;
   if (bl > 0.3) soft(X + up * 4, gy, 0.75 * k / (1 + up * 0.12), 0.24 * k / (1 + up * 0.12), rgb(60, 92, 160), 165 / (1 + up * 0.15));
+  const rp = g.ramp, pitch = bl * (Math.atan(hill(p.z - 0.5) - hill(p.z + 0.5)) - (rp ? Math.atan(rp.h / rp.l * 1.35 * ((p.z - rp.z) / rp.l) ** 0.35) : 0)); // board follows the snow
   let tr, pose;
   if (p.wipe > 0) {
     const a = p.tumble;
@@ -1224,7 +1253,7 @@ function player(cam, g, o) {
     const sw = (1 - Math.cos(p.yaw)) / 2, w = Math.sin(g.t * 5) * 0.4 + p.vx * 0.06;
     pose = ridePose(p.crouch, p.grab, sw, w);
     if (bl < 1) { pose = lerpPose(STAND, pose, smooth(0, 1, bl)); const br = Math.sin(o.t * 1.7) * 0.006; pose.neck = [pose.neck[0], pose.neck[1] + br * (1 - bl), pose.neck[2]]; }
-    tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - 0.1 * bl + p.lean * 0.35, lean: p.lean, flip: p.flip, s: lerp(1, s, bl) };
+    tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - 0.1 * bl + p.lean * 0.35, lean: p.lean, flip: p.flip + pitch, com: 0.75 * clamp(up * 2, 0, 1), s: lerp(1, s, bl) };
   }
   begin(tr); rider(pose, ch, {}, o.pose < 0.5 ? 2 : 1);
   flush(cam, { flat: ch.unlocked ? 0 : rgb(5, 6, 10), alpha: p.safe > 0 && Math.floor(g.t * 14) % 2 ? 0.45 : 1 });
@@ -1273,7 +1302,7 @@ const { text, textW, logo, WHITE, GOLD, RED, DIM } = m3;
 const { save, persist, addScore, qualifies, cleanName, DEFAULT_KEYS } = m4;
 const { input, bindInput, clearInput, keyName } = m5;
 const { unlock, play, fx, volumes, ambience, suspend } = m6;
-const { newRun, tick, total, hill: worldY } = m7;
+const { newRun, tick, total, trickName, hill: worldY } = m7;
 const { buildSprites } = m8;
 const { CHARACTERS, setBoardTexture } = m9;
 const { makeCam, sky, ground, scene, snowfall, avalanche, mirror } = m10;
@@ -1492,7 +1521,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus();
-  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, hold: false };
+  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, hold: false };
   requestAnimationFrame(loop);
 }
 const im = new Image();
