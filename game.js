@@ -485,8 +485,9 @@ const halfW = (z) => lerp(21, 15.5, smooth(300, 6000, z)) + Math.sin(z * 0.006) 
 const G = 15.5, PI = Math.PI;
 const LINES = ['PIZZA!', 'MY BAD!', 'FRENCH FRIES!', 'HOW DO I STOP?', 'IS THIS GREEN?', 'ON YOUR LEFT!', 'WHOOOA!', 'WHERE IS THE LODGE?'];
 
-function newRun(seed = (Math.random() * 2 ** 31) | 0) {
+function newRun(seed = (Math.random() * 2 ** 31) | 0, goofy = false) {
   const g = {
+    goofy,
     r: rng(seed), t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
     gap: 34, score: 0, tricks: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, wipes: 0, vmax: 30, steer: 0,
@@ -561,13 +562,13 @@ function turn(p, key, dir, q, unit, rate, dt) {
 
 const isSwitch = (yaw) => Math.abs(Math.round(yaw / PI)) % 2 === 1;
 /**
- * Riders are regular (left foot forward), so turning left opens the chest downhill: frontside.
- * Riding switch mirrors that. A spinning frontflip is a misty, a spinning backflip is a rodeo.
+ * For a regular rider (left foot forward), turning left opens the chest downhill: frontside.
+ * Riding goofy or switch each mirror that. A spinning frontflip is a misty, a spinning backflip is a rodeo.
  */
-function trickName(flips, turns, sw) {
+function trickName(flips, turns, sw, goofy = false) {
   const f = Math.abs(flips), many = ['', '', 'DOUBLE ', 'TRIPLE ', 'QUAD '][Math.min(4, f)], pre = sw ? 'SWITCH ' : '';
   if (!turns) return pre + many + (flips > 0 ? 'FRONTFLIP' : 'BACKFLIP');
-  const side = (turns < 0) !== sw ? 'FRONTSIDE ' : 'BACKSIDE ';
+  const side = (turns < 0) !== (sw !== goofy) ? 'FRONTSIDE ' : 'BACKSIDE ';
   return pre + many + side + (f ? (flips > 0 ? 'MISTY ' : 'RODEO ') : '') + Math.abs(turns) * 180;
 }
 
@@ -585,7 +586,7 @@ function land(g) {
   if (pts) {
     g.combo = g.comboT > 0 ? Math.min(g.combo + 1, 8) : 1; g.comboT = 6;
     pts = Math.round(pts * (1 + (g.combo - 1) * 0.5) / 10) * 10; g.score += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts);
-    say(g, trickName(flips, turns, sw) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves);
+    say(g, trickName(flips, turns, sw, g.goofy) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves);
     p.v = Math.min(g.vmax * 1.12, p.v + 3 + f * 2); g.gap += 4 + f * 4;
   } else if (p.airT > 1.1) { const a = Math.round(p.airT * 10) * 10; g.score += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); }
 }
@@ -908,7 +909,7 @@ const DALLIN = {
   deck: graphic('dallin', [20, 20, 23], { stripe: true }), base: graphic('dallinBase', [22, 60, 130], { mirror: -1 }), edge: solid(30, 31, 36, 0), bind: solid(34, 35, 41, 0.06, 50), pad: solid(20, 20, 24, 0.06),
 };
 const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', bindings: 'strap' },
-  { name: 'DALLIN', unlocked: true, hat: 'helmet', bindings: 'step', skin: DALLIN, bulk: 1.05, hood: 1.2, visor: 1.14, blunt: true },
+  { name: 'DALLIN', unlocked: true, hat: 'helmet', bindings: 'step', goofy: true, skin: DALLIN, bulk: 1.05, hood: 1.2, visor: 1.14, blunt: true },
   ...['pom', 'mohawk', 'cowboy', 'bunny', 'long', 'horns', 'afro', 'cap', 'bun'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [1, 0.92, 1.08, 0.94, 0.9, 1.16, 1, 1.05, 0.95][i] }))];
 
 /** Two-bone IK: elbow/knee position bending toward pole. */
@@ -932,6 +933,11 @@ function ridePose(crouch, grab, sw, wave = 0) {
   hl = mixv(hl, add(add(neck, R, -0.5), [0, 0.28, 0]), grab);
   return { hip, neck, psi, head: lerp(0.15, 2.99, sw), tilt: 0, hl, hr, fl: [0, 0.12, 0.27], fr: [0, 0.12, -0.27], kl: [1, 0.1, 0.5], kr: [1, 0.1, -0.5], bc: [0, 0.03, 0], bl: [0, 0, 1], bu: [0, 1, 0] };
 }
+/** Mirror a riding pose for goofy riders: right foot forward, chest facing the other way. */
+function goofy(p) {
+  const x = (v) => [-v[0], v[1], v[2]];
+  return { ...p, hip: x(p.hip), neck: x(p.neck), psi: -p.psi, head: -p.head, hl: x(p.hr), hr: x(p.hl), fl: x(p.fr), fr: x(p.fl), kl: x(p.kr), kr: x(p.kl) };
+}
 function lerpPose(a, b, t) {
   const o = {};
   for (const k in a) o[k] = typeof a[k] === 'number' ? lerp(a[k], b[k], t) : mixv(a[k], b[k], t);
@@ -948,7 +954,7 @@ function rider(p, ch, skin = {}, hi = 1) {
   for (const [s, foot, pole] of [[-1, p.fl, p.kl], [1, p.fr, p.kr]]) {
     const h = add(add(p.hip, R, 0.095 * s), U, -0.05), ank = add(foot, [0, 0.12, 0]), k = joint(h, ank, 0.41, 0.4, pole);
     tube(h, k, 0.115 * b, 0.09 * b, m.pants, sg >> 1 | 4); tube(k, ank, 0.092 * b, 0.1 * b, m.pants, sg >> 1 | 4);
-    const toe = p.bu[1] > 0.5 && !p.ski ? [1, 0, 0] : F;
+    const toe = p.bu[1] > 0.5 && !p.ski ? [ch.goofy ? -1 : 1, 0, 0] : F;
     tube(add(foot, toe, -0.07), add(foot, toe, 0.12), 0.07, 0.055, m.boot, 8);
   }
   for (const [s, hand] of [[-1, p.hl], [1, p.hr]]) {
@@ -986,11 +992,11 @@ function rider(p, ch, skin = {}, hi = 1) {
   } else {
     const L = norm(p.bl), N = norm(add(p.bu, L, -dot(p.bu, L)));
     plank(p.bc, L, N, 1.6, 0.31, m.deck, m.base, m.edge, ch.blunt);
-    for (const s of [-0.27, 0.27]) binding(add(add(p.bc, L, s), N, 0.008), L, N, cross(N, L), ch.bindings || 'strap', m, p.bu[1] > 0.5);
+    for (const s of [-0.27, 0.27]) binding(add(add(p.bc, L, s), N, 0.008), L, N, ch.goofy ? cross(L, N) : cross(N, L), ch.bindings || 'strap', m, p.bu[1] > 0.5);
   }
 }
 
-return { add, begin, tube, blob, ball, flush, solid, setTexture, MAT, CHARACTERS, STAND, ridePose, lerpPose, rider };
+return { add, begin, tube, blob, ball, flush, solid, setTexture, MAT, CHARACTERS, STAND, ridePose, goofy, lerpPose, rider };
 })();
 const m10 = (() => {
 const { fb, rgb, lerp, clamp, noiseTex, rng, bake } = m4;
@@ -1114,7 +1120,7 @@ const m12 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth, noiseTex, sprite, soft, rng } = m4;
 const { hill, mid, halfW, steep, ridgeW } = m9;
 const { SPR } = m10;
-const { begin, rider, flush, STAND, ridePose, lerpPose, CHARACTERS } = m11;
+const { begin, rider, flush, STAND, ridePose, lerpPose, goofy, CHARACTERS } = m11;
 const { text, WHITE, RED } = m5;
 
 const FOG = rgb(214, 228, 246), VIEW = 205, NS = 170;
@@ -1289,12 +1295,14 @@ function player(cam, g, o) {
     const a = p.tumble;
     pose = ridePose(0.9, 0.2, 0, Math.sin(a * 17)); pose.hl[1] += Math.sin(a * 13) * 0.5; pose.hr[1] += Math.cos(a * 15) * 0.5;
     const e = smooth(1.5, 0.95, a); // settles upright as the rider recovers
+    if (ch.goofy) pose = goofy(pose);
     tr = { x: p.x, y: p.y + Math.abs(Math.sin(a * 6)) * 0.6 * e, z: p.z, yaw: p.yaw + a * 7 * e, flip: a * 9 * e, lean: Math.sin(a * 8) * 0.7 * e, s };
   } else {
     const sw = (1 - Math.cos(p.yaw)) / 2, w = Math.sin(g.t * 5) * 0.4 + p.vx * 0.06;
     pose = ridePose(p.crouch, p.grab, sw, w);
+    if (ch.goofy) pose = goofy(pose);
     if (bl < 1) { pose = lerpPose(STAND, pose, smooth(0, 1, bl)); const br = Math.sin(o.t * 1.7) * 0.006; pose.neck = [pose.neck[0], pose.neck[1] + br * (1 - bl), pose.neck[2]]; }
-    tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - 0.1 * bl + p.lean * 0.35, lean: p.lean, flip: p.flip + pitch, com: 0.75 * clamp(up * 2, 0, 1), s: lerp(1, s, bl) };
+    tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - (ch.goofy ? -0.1 : 0.1) * bl + p.lean * 0.35, lean: p.lean, flip: p.flip + pitch, com: 0.75 * clamp(up * 2, 0, 1), s: lerp(1, s, bl) };
   }
   begin(tr); rider(pose, ch, {}, o.pose < 0.5 ? 2 : 1);
   flush(cam, { flat: ch.unlocked ? 0 : rgb(5, 6, 10), alpha: p.safe > 0 && Math.floor(g.t * 14) % 2 ? 0.45 : 1 });
@@ -1370,9 +1378,9 @@ const playing = () => S.mode === 'run' && !S.menu;
 
 function start() {
   if (!CHARACTERS[S.char].unlocked) { S.deny = 0.5; fx('deny'); return; }
-  clearInput(); S.g = newRun(); go('intro'); fx('start'); play('none');
+  clearInput(); S.g = newRun(undefined, CHARACTERS[S.char].goofy); go('intro'); fx('start'); play('none');
 }
-function retry() { clearInput(); S.g = newRun(); go('intro'); S.mt = 0.7; fx('start'); play('none'); }
+function retry() { clearInput(); S.g = newRun(undefined, CHARACTERS[S.char].goofy); go('intro'); S.mt = 0.7; fx('start'); play('none'); }
 function toTitle() { clearInput(); S.g = newRun(1); go('title'); play('title'); fx('blip'); }
 function pick(d) { S.char = (S.char + d + CHARACTERS.length) % CHARACTERS.length; fx('blip'); }
 function pause(on) { if (on && !playing()) return; clearInput(); S.menu = on ? 'pause' : null; S.sel = 0; fx('blip'); }
