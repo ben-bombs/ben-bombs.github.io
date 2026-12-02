@@ -255,6 +255,8 @@ const DEFAULT_KEYS = {
 const save = { name: '', best: 0, runs: 0, meters: 0, scores: [], keys: { ...DEFAULT_KEYS }, music: 7, sfx: 8, shake: !matchMedia('(prefers-reduced-motion: reduce)').matches };
 const num = (v, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(0, Math.round(v))) : d);
 const cleanName = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').slice(0, 10);
+/** On a list sorted best first, keeps only each player's best run. */
+const firstOfName = (s, i, all) => all.findIndex((q) => q.name.trim() === s.name.trim()) === i;
 try {
   const d = JSON.parse(localStorage.getItem(KEY) || 'null');
   if (d && typeof d === 'object') {
@@ -263,7 +265,8 @@ try {
     save.music = num(d.music, 10, 7); save.sfx = num(d.sfx, 10, 8);
     if (typeof d.shake === 'boolean') save.shake = d.shake;
     if (Array.isArray(d.scores)) save.scores = d.scores.filter((s) => s && Number.isFinite(s.score) && Number.isFinite(s.dist))
-      .map((s) => ({ name: cleanName(s.name) || 'PLAYER', score: s.score, dist: s.dist })).sort((a, b) => b.score - a.score).slice(0, 10);
+      .map((s) => ({ name: cleanName(s.name) || 'PLAYER', score: s.score, dist: s.dist }))
+      .sort((a, b) => b.score - a.score).filter(firstOfName).slice(0, 10);
     for (const k in DEFAULT_KEYS) if (d.keys && typeof d.keys[k] === 'string') save.keys[k] = d.keys[k];
   }
 } catch { /* storage unavailable or corrupt: start fresh */ }
@@ -271,9 +274,9 @@ function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } ca
 const qualifies = (score) => score > 0 && (save.scores.length < 10 || score > save.scores[9].score);
 function addScore(name, score, dist) {
   const e = { name: cleanName(name).trim() || 'PLAYER', score, dist };
-  save.scores = [...save.scores, e].sort((a, b) => b.score - a.score).slice(0, 10);
+  save.scores = [...save.scores, e].sort((a, b) => b.score - a.score).filter(firstOfName).slice(0, 10);
   persist();
-  return save.scores.indexOf(e);
+  return save.scores.findIndex((s) => s.name === e.name); // the player's row, whichever run it came from
 }
 
 return { DEFAULT_KEYS, save, cleanName, persist, qualifies, addScore };
@@ -448,6 +451,22 @@ setInterval(() => {
   }
 }, 40);
 
+/**
+ * 16-bit console style voice: a raspy oscillator pushed through moving vowel filters, then crushed.
+ * f and the two formants are [time, Hz] curves.
+ */
+let crush, lastScream = -9;
+function voice(t, dur, vol, f, f1, f2, { rate = 1, rasp = 0.12, type = 'sawtooth' } = {}) {
+  if (!crush) { crush = ac.createWaveShaper(); crush.curve = Float32Array.from({ length: 4096 }, (_, i) => Math.round((i / 2048 - 1) * 20) / 20); const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200; crush.connect(lp).connect(sfx); }
+  const curve = (param, pts, m = 1) => { param.setValueAtTime(pts[0][1] * m, t); for (const [at, v] of pts.slice(1)) param.exponentialRampToValueAtTime(v * m, t + at / rate); };
+  const o = ac.createOscillator(), n = ac.createBufferSource(), ng = ac.createGain(), env = ac.createGain(), end = t + dur / rate; o.type = type; curve(o.frequency, f, rate);
+  n.buffer = noiseBuf; n.loop = true; ng.gain.value = rasp;
+  env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(vol, t + 0.03); env.gain.setValueAtTime(vol, t + (dur * 0.72) / rate); env.gain.exponentialRampToValueAtTime(0.0001, end);
+  n.connect(ng);
+  for (const [pts, q, g] of [[f1, 5, 1], [f2, 7, 0.8], [[[0, 2700]], 6, 0.3]]) { const b = ac.createBiquadFilter(), bg = ac.createGain(); b.type = 'bandpass'; b.Q.value = q; curve(b.frequency, pts); bg.gain.value = g * 1.6; o.connect(b); ng.connect(b); b.connect(bg).connect(env); }
+  env.connect(crush); o.start(t); n.start(t); o.stop(end + 0.05); n.stop(end + 0.05);
+}
+
 function fx(name, k = 1) {
   if (!ac || ac.state !== 'running') return; const t = ac.currentTime;
   const seq = (ns, gap, type = 'square', v = 0.12) => ns.forEach((n, i) => osc(type, hz(n), t + i * gap, gap * 1.6, v, sfx));
@@ -463,7 +482,11 @@ function fx(name, k = 1) {
     case 'close': osc('triangle', 1250, t, 0.12, 0.2, sfx, { to: 1700 }); break;
     case 'crash': hit(t, 0.5, 0.8, 'lowpass', 1800, sfx, 120); osc('sawtooth', 220, t, 0.4, 0.2, sfx, { to: 45 }); break;
     case 'bonk': osc('square', 190, t, 0.12, 0.16 * k, sfx, { to: 70 }); osc('triangle', 520, t + 0.02, 0.1, 0.18 * k, sfx, { to: 260 }); hit(t, 0.16, 0.3 * k, 'lowpass', 1400, sfx, 300); break;
-    case 'moose': osc('sawtooth', 165, t, 0.7, 0.16, sfx, { to: 108, lp: 900, a: 0.08, vib: 40 }); break;
+    case 'scream': if (t - lastScream < 0.3) break; lastScream = t;
+      voice(t, 1.15, 0.5 * k, [[0, 380], [0.07, 720], [0.17, 1010], [0.3, 930], [0.4, 610], [0.48, 860], [0.62, 780], [0.88, 520], [1.15, 300]], [[0, 520], [0.12, 900], [0.3, 1000], [0.42, 700], [0.52, 920], [1.15, 480]], [[0, 1050], [0.15, 1500], [0.4, 1150], [0.55, 1400], [1.15, 850]], { rate: 0.93 + Math.random() * 0.16 }); break;
+    case 'bellow': voice(t, 1.5, 0.75 * k, [[0, 92], [0.18, 150], [0.45, 176], [0.8, 158], [1.15, 120], [1.5, 78]], [[0, 260], [0.25, 520], [0.7, 640], [1.5, 280]], [[0, 700], [0.3, 1050], [0.8, 900], [1.5, 560]], { rasp: 0.2 }); osc('triangle', 88, t, 1.2, 0.2 * k, sfx, { to: 62, a: 0.1, vib: 50 }); break;
+    case 'stage': seq(['B4', 'E5', 'G5', 'B5', 'E6'], 0.08, 'sawtooth', 0.1); osc('sine', 110, t, 0.9, 0.4, sfx, { to: 40 }); hit(t, 1.2, 0.22, 'highpass', 4000, sfx); break;
+    case 'moose': voice(t, 0.55, 0.24, [[0, 104], [0.15, 150], [0.55, 96]], [[0, 300], [0.2, 480], [0.55, 300]], [[0, 760], [0.55, 640]], { rasp: 0.2 }); break;
     case 'buried': hit(t, 2.4, 1, 'lowpass', 900, sfx, 50); osc('sine', 70, t, 2, 0.8, sfx, { to: 24 }); seq(['E4', 'D4', 'B3', 'G3', 'E3'], 0.2, 'triangle', 0.22); break;
     case 'key': osc('square', 980, t, 0.03, 0.05, sfx); break;
     case 'record': seq(['G4', 'B4', 'D5', 'G5', 'D5', 'G5'], 0.09); break;
@@ -482,7 +505,14 @@ const steep = (z) => DROP * smooth(2.2, 9, z) * (1 - smooth(130, 330, z));
 const ridgeW = (z) => (z < 3 ? 3 + Math.max(0, -z) * 0.5 : z < 15 ? 3 + (z - 3) * 0.5 : 9 + (z - 15) * 0.75);
 const hill = (z) => -DROP * (ease(2.2, 9, z) - ease(130, 330, z)) + smooth(260, 460, z) * (Math.sin(z * 0.043) * 1.15 + Math.sin(z * 0.019 + 1) * 1.9);
 const mid = (z) => smooth(120, 520, z) * (Math.sin(z * 0.0046) * 15 + Math.sin(z * 0.0021 + 0.6) * 11);
-const halfW = (z) => lerp(21, 15.5, smooth(300, 6000, z)) + Math.sin(z * 0.006) * 2.5;
+/** Stage 1 is trees and jumps, stage 2 starts at 2500 m, then a much harder stage every 5000 m, forever. */
+const stageOf = (z) => (z < 2500 ? 1 : z < 5000 ? 2 : 2 + Math.floor(z / 5000));
+const stageStart = (n) => (n < 2 ? 0 : n === 2 ? 2500 : (n - 2) * 5000);
+const MAX_WIPES = 3;
+const STAGE_NEWS = ['', '', 'LOGS, NETS AND SKIERS!', 'MOOSE ON THE LOOSE!', 'SKIERS LOST THEIR MINDS', 'WHO PLANTED ALL THESE?', 'TURN BACK. OH WAIT.'];
+/** Difficulty: jumps by one per stage, with a gentle climb inside each stage. */
+const level = (z) => { const n = stageOf(z), a = stageStart(n); return n - 1 + 0.35 * (z - a) / (stageStart(n + 1) - a); };
+const halfW = (z) => lerp(20.5, 14.5, smooth(300, 22000, z)) + Math.sin(z * 0.006) * 2.5;
 const G = 15.5, PI = Math.PI;
 const MPH = 2.6, TOP = 100 / MPH; // speedometer scale, and top speed in world units
 const LINES = ['PIZZA!', 'MY BAD!', 'FRENCH FRIES!', 'HOW DO I STOP?', 'IS THIS GREEN?', 'ON YOUR LEFT! NO, RIGHT!', 'WHOOOA!', 'WHERE IS THE LODGE?', 'MY LEGS ARE BROCCOLI', 'I PAID 280 BUCKS FOR THIS', 'ARE THESE SKIS ON WRONG?',
@@ -497,8 +527,8 @@ function newRun(seed = (Math.random() * 2 ** 31) | 0, goofy = false) {
   const g = {
     goofy,
     r: rng(seed), t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
-    p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
-    gap: 34, score: 0, tricks: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, wipes: 0, vmax: TOP, steer: 0,
+    p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
+    gap: 34, score: 0, tricks: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, stage: 1, wipes: 0, lastGap: 20, vmax: TOP, steer: 0,
   };
   spawn(g);
   return g;
@@ -507,38 +537,36 @@ function newRun(seed = (Math.random() * 2 ** 31) | 0, goofy = false) {
 function spawn(g) {
   const { r, p } = g, far = p.z + 215;
   for (; g.treeZ < far; g.treeZ += 5.5) { // dense woods along both sides
-    const n = g.treeZ < 260 ? 1 : 2, w = halfW(g.treeZ), c = mid(g.treeZ);
+    const n = g.treeZ < 260 ? 1 : g.treeZ < 10000 ? 2 : 3, w = halfW(g.treeZ), c = mid(g.treeZ);
     for (const s of [-1, 1]) for (let i = 0; i < n; i++) g.objs.push(tree(g, c + s * (w + 1.5 + i * 5 + r() * 5), g.treeZ + r() * 5));
   }
   while (g.next < far) {
-    const z = g.next, w = halfW(z) - 2, c = mid(z), lv = smooth(300, 5500, z);
-    if (z > g.pathHold) g.path = clamp(g.path + (r() - 0.5) * 11, -w + 4, w - 4);
+    const z = g.next, w = halfW(z) - 2, c = mid(z), st = stageOf(z), lv = level(z), hard = Math.max(0, st - 2);
+    if (z > g.pathHold) { const step = Math.min(5.5, g.lastGap * 0.33); g.path = clamp(g.path + (r() * 2 - 1) * step, -w + 4, w - 4); } // never shifts faster than a rider can steer
     const lane = c + g.path, spot = (clear) => { for (let i = 0; i < 12; i++) { const x = c + (r() * 2 - 1) * w; if (Math.abs(x - lane) > clear) return x; } return null; };
     const opts = [['tree', 5], ['jump', 2.2]];
-    if (z > 560) opts.push(['log', 2]);
-    if (z > 820) opts.push(['skier', 2.6]);
-    if (z > 1200) opts.push(['fence', 1.8]);
-    if (z > 1500) opts.push(['moose', 1.3]);
+    if (st >= 2) opts.push(['log', 2 + hard * 0.2], ['skier', 2.6 + hard * 0.7], ['fence', 1.8 + hard * 0.25]);
+    if (st >= 3) opts.push(['moose', 1.2 + hard * 0.25]);
     let k = r() * opts.reduce((a, o) => a + o[1], 0), type = 'tree';
     for (const [n, wt] of opts) { if ((k -= wt) < 0) { type = n; break; } }
-    let gapZ = lerp(21, 11, lv) * (0.8 + r() * 0.5);
+    let gapZ = Math.max(6.5, 20 * 0.83 ** lv) * (0.8 + r() * 0.45);
     if (type === 'tree') {
-      const n = 1 + (r() * (1.6 + lv * 2) | 0);
-      for (let i = 0; i < n; i++) { const x = spot(3.2); if (x !== null) g.objs.push(tree(g, x, z + r() * 6)); }
+      const n = 1 + (r() * (1.5 + Math.min(lv, 7) * 0.75) | 0), clear = Math.max(2.3, 3.2 - lv * 0.15);
+      for (let i = 0; i < n; i++) { const x = spot(clear); if (x !== null) g.objs.push(tree(g, x, z + r() * Math.min(6, gapZ * 0.7))); }
     } else if (type === 'jump') {
       const size = z < 700 ? (r() * 2) | 0 : (r() * 3) | 0, d = [{ w: 3.4, l: 4, h: 0.95, vy: 7.6 }, { w: 4.8, l: 6.5, h: 1.8, vy: 10.6 }, { w: 6.6, l: 9.5, h: 3, vy: 14 }][size];
       g.objs.push({ type, x: lane, z, size, ...d });
       g.pathHold = z + 30 + size * 24; gapZ = d.l + 14 + size * 13;
     } else if (type === 'log') { const x = spot(4.6); if (x !== null) g.objs.push({ type, x, z, r: 2.3, h: 0.62 }); }
     else if (type === 'skier') {
-      const n = 1 + (r() < lv * 0.8 ? 1 : 0) + (r() < lv * 0.3 ? 1 : 0);
-      for (let i = 0; i < n; i++) { const x = spot(3); if (x !== null) g.objs.push({ type, x, x0: x, z: z + i * 5, r: 0.55, h: 1.6, kit: (r() * 4) | 0, v: r() < 0.25 ? 0 : 5 + r() * 5, ph: r() * 6, amp: 1.2 + r() * 2.2, mood: r() * 1.5, say: r() < 0.75 ? LINES[(r() * LINES.length) | 0] : '' }); }
-    } else if (type === 'moose') { const s = r() < 0.5 ? -1 : 1; g.objs.push({ type, x: c + s * (w - 1), z, r: 1.15, h: 2, v: -s * (1.3 + r() * 1.6), ph: r() * 4 }); }
+      const n = 1 + (r() < lv * 0.22 ? 1 : 0) + (r() < lv * 0.13 ? 1 : 0) + (r() < (lv - 3) * 0.15 ? 1 : 0), fast = 1 + Math.min(hard, 7) * 0.22;
+      for (let i = 0; i < n; i++) { const x = spot(3); if (x !== null) g.objs.push({ type, x, x0: x, z: z + i * 5, r: 0.55, h: 1.6, kit: (r() * 4) | 0, v: r() < 0.2 / fast ? 0 : (5 + r() * 5) * fast, ph: r() * 6, amp: 1.2 + r() * 2.2, mood: r() * 1.5, say: r() < 0.75 ? LINES[(r() * LINES.length) | 0] : '' }); }
+    } else if (type === 'moose') { for (let i = r() < (hard - 1) * 0.2 ? 2 : 1; i > 0; i--) { const s = r() < 0.5 ? -1 : 1; g.objs.push({ type, x: c + s * (w - 1), z: z + i * 3, r: 1.15, h: 2, v: -s * (1.3 + r() * 1.6) * (1 + Math.min(hard, 6) * 0.15), ph: r() * 4 }); } }
     else if (type === 'fence') {
       const s = r() < 0.5 ? -1 : 1, fw = 4.6 + r() * 2.5, x = lane + s * (fw / 2 + 3.4);
       if (Math.abs(x - c) < w) { g.objs.push({ type, x, z, r: fw / 2, w: fw, h: 1.1 }, tree(g, x - fw / 2 - 0.35, z + 0.1), tree(g, x + fw / 2 + 0.35, z + 0.1)); }
     }
-    g.next += gapZ;
+    g.next += gapZ; g.lastGap = gapZ;
   }
 }
 const tree = (g, x, z) => ({ type: 'tree', x, z, r: 0.5, h: 5, k: (g.r() * 4) | 0, s: 5.6 + g.r() * 3.6, flip: g.r() < 0.5 });
@@ -548,10 +576,13 @@ function burst(g, x, y, z, n, sp, up = 2) {
   for (let i = 0; i < n && g.parts.length < 260; i++) g.parts.push({ x, y, z, vx: (Math.random() - 0.5) * sp, vy: Math.random() * up + 0.6, vz: g.p.v * 0.75 + (Math.random() - 0.5) * sp, r: 0.08 + Math.random() * 0.2, t: 0, life: 0.4 + Math.random() * 0.5 });
 }
 function wipeout(g, why) {
-  const p = g.p; if (p.wipe > 0 || p.safe > 0) return;
+  const p = g.p; if (p.wipe > 0 || p.safe > 0) return false;
   p.wipe = 1.5; p.tumble = 0; p.combo = 0; g.combo = 0; g.wipes++; g.shake = 1;
   p.yawT = p.yaw; p.gSpin = 0;
-  say(g, 'WIPEOUT!', 2); if (why) say(g, why, 0); fx('crash'); burst(g, p.x, p.y + 0.4, p.z, 46, 9, 5);
+  const left = MAX_WIPES - g.wipes; g.out = left <= 0;
+  say(g, left === 1 ? 'LAST CHANCE!' : left > 0 ? left + ' WIPEOUTS LEFT' : 'THAT WAS NUMBER ' + MAX_WIPES, 0); say(g, g.out ? 'WIPED OUT!' : 'WIPEOUT!', 2); if (why) say(g, why, 0);
+  fx('crash'); burst(g, p.x, p.y + 0.4, p.z, 46, 9, 5);
+  return true;
 }
 
 function rampAt(g, x, z) {
@@ -573,8 +604,8 @@ const isSwitch = (yaw) => Math.abs(Math.round(yaw / PI)) % 2 === 1;
  * For a regular rider (left foot forward), turning left opens the chest downhill: frontside.
  * Riding goofy or switch each mirror that. A spinning frontflip is a misty, a spinning backflip is a rodeo.
  */
-function trickName(flips, turns, sw, goofy = false) {
-  const f = Math.abs(flips), many = ['', '', 'DOUBLE ', 'TRIPLE ', 'QUAD '][Math.min(4, f)], pre = sw ? 'SWITCH ' : '';
+function trickName(flips, turns, sw, goofy = false, nollie = false) {
+  const f = Math.abs(flips), many = ['', '', 'DOUBLE ', 'TRIPLE ', 'QUAD '][Math.min(4, f)], pre = (sw ? 'SWITCH ' : '') + (nollie ? 'NOLLIE ' : '');
   if (!turns) return pre + many + (flips > 0 ? 'FRONTFLIP' : 'BACKFLIP');
   const side = (turns < 0) !== (sw !== goofy) ? 'FRONTSIDE ' : 'BACKSIDE ';
   return pre + many + side + (f ? (flips > 0 ? 'MISTY ' : 'RODEO ') : '') + Math.abs(turns) * 180;
@@ -594,16 +625,19 @@ function land(g) {
   if (pts) {
     g.combo = g.comboT > 0 ? Math.min(g.combo + 1, 8) : 1; g.comboT = 6;
     pts = Math.round(pts * (1 + (g.combo - 1) * 0.5) / 10) * 10; g.score += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts);
-    say(g, trickName(flips, turns, sw, g.goofy) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves);
+    say(g, trickName(flips, turns, sw, g.goofy, p.pop > 0) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves);
     p.v = Math.min(g.vmax * 1.08, p.v + 3 + f * 2); g.gap += 4 + f * 4;
   } else if (p.airT > 1.1) { const a = Math.round(p.airT * 10) * 10; g.score += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); }
 }
 
+function bonk(g, o, why) {
+  o.down = 0; o.h = 0.75; o.r = 0.8; o.say = Math.random() < 0.55 ? any(CRASH_INTO[why]) : any(CRASHED); burst(g, o.x, hill(o.z) + 0.7, o.z, 16, 6, 5);
+}
 /** Skiers weave, get more erratic with distance, and sometimes steer straight into things. */
 function skiing(g, o, dt) {
   if (o.down !== undefined) { o.down += dt; o.v = Math.max(0, o.v - 14 * dt); o.z += o.v * dt; return; }
   const ahead = o.z - g.p.z; if (!o.v || ahead > 75 || ahead < -6) { o.z += o.v * dt; return; }
-  const wild = smooth(900, 6000, g.p.z);
+  const st = stageOf(g.p.z), wild = clamp(0.2 + (st - 2) * 0.22, 0, 1);
   if ((o.mood -= dt) < 0) { // every second or two, reconsider all life choices
     o.mood = 1 + Math.random() * 1.6; o.back = false;
     const k = Math.random();
@@ -615,14 +649,13 @@ function skiing(g, o, dt) {
   }
   o.pause = Math.max(0, (o.pause || 0) - dt); o.ph += dt * (1.3 + wild * 0.7);
   if (!o.pause) o.z += o.v * dt;
-  const want = o.aim && o.aim.z > o.z ? (o.aim.x - o.x) * 2.5 : Math.cos(o.ph) * o.amp * 1.3 + (o.jit || 0), cap = 3.2 + wild * 1.6;
+  const want = o.aim && o.aim.z > o.z ? (o.aim.x - o.x) * 2.5 : Math.cos(o.ph) * o.amp * 1.3 + (o.jit || 0), cap = 3.2 + wild * 1.6 + clamp(st - 3, 0, 5) * 0.55;
   o.vx = lerp(o.vx || 0, o.pause ? 0 : clamp(want, -cap, cap), 1 - Math.exp(-4 * dt));
   const c = mid(o.z), w = halfW(o.z) + 0.5; o.x = clamp(o.x + o.vx * dt, c - w, c + w);
   if (o.aim && o.aim.z < o.z - 1) o.aim = null;
   for (const q of g.objs) if (q !== o && q.type !== 'jump' && Math.abs(q.z - o.z) < 0.6 && Math.abs(q.x - o.x) < q.r + 0.35) {
-    const bonk = (k, why) => { k.down = 0; k.h = 0.75; k.r = 0.8; k.say = Math.random() < 0.55 ? any(CRASH_INTO[why]) : any(CRASHED); for (let i = 0; i < 16; i++) burst(g, k.x, hill(k.z) + 0.7, k.z, 1, 6, 5); };
-    bonk(o, q.type); o.v *= q.type === 'tree' ? 0 : 0.5; if (q.type === 'skier' && q.down === undefined) bonk(q, 'skier');
-    if (ahead < 45 && ahead > 0) fx('bonk', 1 - ahead / 60);
+    bonk(g, o, q.type); o.v *= q.type === 'tree' ? 0 : 0.5; if (q.type === 'skier' && q.down === undefined) bonk(g, q, 'skier');
+    const k = clamp(1 - Math.abs(ahead) / 80, 0.15, 1); fx('bonk', k); fx('scream', k); if (q.type === 'moose') fx('bellow', k);
     break;
   }
 }
@@ -633,13 +666,16 @@ function tick(g, dt) {
   let steer = clamp((held('right') ? 1 : 0) - (held('left') ? 1 : 0) + input.steer, -1, 1), thr = clamp((held('fast') ? 1 : 0) - (held('slow') ? 1 : 0) + input.throttle, -1, 1);
   if (input.touch && !thr) thr = 0.45; // no W key on a phone, so cruise a little faster
   g.steer = steer;
-  const spin = (held('spinR') ? 1 : 0) - (held('spinL') ? 1 : 0), flip = (held('front') ? 1 : 0) - (held('back') ? 1 : 0);
+  const spin = (held('spinR') ? 1 : 0) - (held('spinL') ? 1 : 0), flipKey = (held('front') ? 1 : 0) - (held('back') ? 1 : 0);
+  if (!flipKey) p.flipLock = false;
+  let flip = p.flipLock ? 0 : flipKey; // the press that popped a nollie or ollie must be released before it can flip
   input.jump = Math.max(0, input.jump - dt);
   g.comboT -= dt; p.safe = Math.max(0, p.safe - dt); g.shake = Math.max(0, g.shake - dt * 1.8);
 
   if (p.wipe > 0) {
     p.wipe -= dt; p.tumble += dt; p.v = lerp(p.v, 4.5, 1 - Math.exp(-3.2 * dt)); p.vx *= Math.exp(-3 * dt); steer = 0;
     if (Math.random() < dt * 40) burst(g, p.x, p.y + 0.3, p.z, 1, 5, 3);
+    if (p.wipe <= 0.2 && g.out) { p.wipe = 0.2; g.dead = true; }
     if (p.wipe <= 0) { p.wipe = 0; p.safe = 1.7; p.yaw = p.yawT = 0; p.flip = p.flipT = 0; p.v = 9; p.vy = 0; input.flipTap = 0; }
   } else if (!p.air) {
     const cruise = lerp(24, 31, smooth(0, 7000, d)), tgt = thr >= 0 ? lerp(cruise, vmax, thr) : lerp(cruise, vmin, -thr);
@@ -655,7 +691,8 @@ function tick(g, dt) {
   const ramp = rampAt(g, p.x, p.z), floor = hill(p.z) + (ramp ? ramp.h * ((p.z - ramp.z) / ramp.l) ** 1.35 : 0);
   const launch = (vy, s) => { p.air = true; p.gSpin = 0; p.airT = 0; p.vy = vy - fall; p.yaw0 = Math.round(p.yaw / PI) * PI; p.flip = p.flipT = 0; input.flipTap = 0; input.jump = 0; input.spinQ = input.flipQ = 0; fx(s); burst(g, p.x, p.y, p.z, 8, 4, 2); };
   if (!p.air) {
-    if (p.wipe <= 0 && input.flipTap) { wipeout(g, 'FLIPPED ON THE GROUND'); input.flipTap = 0; }
+    const tap = p.wipe <= 0 ? input.flipTap : 0; p.pop = tap > 0 ? 1 : -1; // up arrow pops off the nose, down arrow and jump off the tail
+    if (tap) { input.jump = 0.13; p.flipLock = true; flip = 0; say(g, tap > 0 ? 'NOLLIE' : 'OLLIE'); }
     if (g.ramp && !ramp && p.wipe <= 0 && p.z > g.ramp.z + g.ramp.l) launch(g.ramp.vy * clamp(0.62 + p.v / 75, 0.75, 1.15) + (input.jump > 0 ? 2.2 : 0), 'launch');
     else if (input.jump > 0 && p.wipe <= 0) { if (ramp) { p.y = floor; launch(ramp.vy * (0.5 + 0.5 * (p.z - ramp.z) / ramp.l) + 2.2, 'launch'); } else launch(6.7, 'jump'); }
     else p.y = floor;
@@ -690,7 +727,10 @@ function tick(g, dt) {
     o.done = true; // the rider has just crossed this obstacle's line
     if (p.z - o.z > 3) continue;
     const dx = Math.abs(p.x - o.x) - o.r - 0.22, over = p.y - hill(o.z);
-    if (dx < 0 && over < o.h) wipeout(g, { tree: 'HUGGED A TREE', log: 'TRIPPED ON A LOG', skier: 'YARD SALE', moose: 'MOOSED', fence: 'CAUGHT IN THE NET' }[o.type]);
+    if (dx < 0 && over < o.h) { const hit = wipeout(g, { tree: 'HUGGED A TREE', log: 'TRIPPED ON A LOG', skier: 'YARD SALE', moose: 'MOOSED', fence: 'CAUGHT IN THE NET' }[o.type]);
+      if (hit && o.type === 'skier') { bonk(g, o, 'skier'); o.v = Math.min(o.v, 6); fx('scream', 1); }
+      if (hit && o.type === 'moose') fx('bellow', 1);
+    }
     else if (dx < 0 && o.type !== 'tree') { const s = { log: 80, skier: 400, moose: 600, fence: 150 }[o.type]; g.score += s; say(g, { log: 'LOG HOP', skier: 'SKIER HOP', moose: 'MOOSE HOP', fence: 'FENCE HOP' }[o.type], 0, s); fx('close'); }
     else if (dx >= 0 && dx < 0.85 && p.wipe <= 0 && p.safe <= 0 && (o.type !== 'fence') && over < o.h) { g.score += 50; say(g, 'CLOSE CALL', 0, 50); fx('close'); }
   }
@@ -703,10 +743,12 @@ function tick(g, dt) {
   g.gap = Math.min(120, g.gap - (av - p.v) * dt);
   if (g.gap <= 0) { g.gap = 0; g.dead = true; }
   g.dist = Math.floor(d);
+  const st = stageOf(d);
+  if (st > g.stage) { g.stage = st; say(g, STAGE_NEWS[Math.min(st, STAGE_NEWS.length - 1)], 0); say(g, 'STAGE ' + st, 2); fx('stage'); }
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, halfW, MPH, ALL_LINES, newRun, say, burst, trickName, tick, total };
+return { steep, ridgeW, hill, mid, stageOf, stageStart, MAX_WIPES, halfW, MPH, ALL_LINES, newRun, say, burst, trickName, tick, total };
 })();
 const m11 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth } = m4;
@@ -1186,12 +1228,39 @@ return { SPR, buildSprites };
 })();
 const m12 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth, noiseTex, sprite, soft, rng } = m4;
-const { hill, mid, halfW, steep, ridgeW } = m9;
+const { hill, mid, halfW, steep, ridgeW, stageOf, stageStart } = m9;
 const { SPR } = m10;
 const { begin, rider, flush, STAND, ridePose, lerpPose, goofy, style, CHARACTERS } = m11;
 const { text, textW, WHITE, GOLD, RED } = m5;
 
-const FOG = rgb(214, 228, 246), VIEW = 205, NS = 170;
+const VIEW = 205, NS = 170;
+const LOOKS = [
+  { top: [20, 84, 196], low: [158, 212, 250], fog: [214, 228, 246], sun: [255, 250, 226], sx: 0.1, sy: 0.16, big: 0, stars: 0, aurora: 0, grade: [1, 1, 1] }, // clear morning
+  { top: [44, 98, 186], low: [250, 222, 170], fog: [246, 232, 208], sun: [255, 238, 170], sx: 0.18, sy: 0.36, big: 0.2, stars: 0, aurora: 0, grade: [1, 0.95, 0.82] }, // golden afternoon
+  { top: [88, 54, 150], low: [255, 148, 74], fog: [255, 196, 156], sun: [255, 224, 130], sx: 0.26, sy: 0.66, big: 0.8, stars: 0, aurora: 0, grade: [1, 0.8, 0.74] }, // sunset
+  { top: [52, 38, 130], low: [226, 116, 196], fog: [214, 174, 232], sun: [255, 190, 220], sx: 0.3, sy: 0.95, big: 0.3, stars: 0.5, aurora: 0, grade: [0.82, 0.7, 0.98] }, // purple dusk
+  { top: [26, 38, 110], low: [100, 140, 220], fog: [160, 188, 232], sun: [240, 246, 255], sx: 0.8, sy: 0.3, big: 0, stars: 1, aurora: 0, grade: [0.52, 0.62, 0.94] }, // moonlight
+  { top: [14, 40, 96], low: [70, 176, 176], fog: [160, 220, 216], sun: [230, 255, 246], sx: 0.8, sy: 0.2, big: 0, stars: 1, aurora: 1, grade: [0.54, 0.76, 0.8] }, // northern lights
+  { top: [96, 16, 48], low: [255, 96, 50], fog: [252, 172, 150], sun: [255, 170, 110], sx: 0.5, sy: 0.7, big: 1, stars: 0.2, aurora: 0, grade: [1, 0.64, 0.6] }, // blood-red dawn
+];
+const look = (n) => LOOKS[n <= LOOKS.length ? n - 1 : 2 + (n - 3) % (LOOKS.length - 2)]; // later stages cycle from sunset on
+let FOG = rgb(214, 228, 246), L = LOOKS[0], lightKey = '';
+const col = (a) => rgb(a[0] | 0, a[1] | 0, a[2] | 0);
+/** Blend the sky and light for distance z, easing in over the first stretch of each stage. */
+function setLight(z) {
+  const n = stageOf(z), t = n === 1 ? 1 : Math.round(smooth(0, 220, z - stageStart(n)) * 32) / 32, key = n + ':' + t;
+  if (key === lightKey) return; lightKey = key;
+  const b = look(n), a = n === 1 ? b : look(n - 1); L = {};
+  for (const k in b) L[k] = Array.isArray(b[k]) ? b[k].map((v, i) => lerp(a[k][i], v, t)) : lerp(a[k], b[k], t);
+  FOG = col(L.fog);
+  for (let i = 0; i < 256; i++) { LUT[i] = i * L.grade[0]; LUT[256 + i] = i * L.grade[1]; LUT[512 + i] = i * L.grade[2]; }
+}
+const LUT = new Uint8Array(768);
+function grade() {
+  if (L.grade[0] + L.grade[1] + L.grade[2] > 2.999) return;
+  const px = fb.px;
+  for (let i = 0; i < px.length; i++) { const c = px[i]; px[i] = 0xff000000 | (LUT[512 + ((c >> 16) & 255)] << 16) | (LUT[256 + ((c >> 8) & 255)] << 8) | LUT[c & 255]; }
+}
 const SNOW = noiseTex(256, 3, [8, 16, 32, 64, 128]), PEAK = noiseTex(512, 11, [4, 8, 16, 32, 64, 128]);
 const fogAt = (dz) => smooth(45, VIEW - 12, dz) * 256 | 0;
 const rowZ = new Float32Array(4096), stepZ = new Float32Array(NS), stepClip = new Float32Array(NS);
@@ -1213,15 +1282,15 @@ function ridge(X, layer) { // jagged alpine skyline made of overlapping triangul
 
 let skyKey = '', skyPx = null;
 function sky(cam, t, drawLogo) {
-  const { w: W, h: H, px } = fb, hor = Math.round(cam.sky), u = Math.min(H, W * 1.2) / 360, base = hor + Math.round(cam.alt * 112 * u), key = [W, H, hor, base, Math.round(cam.x * 1.3)].join();
+  const { w: W, h: H, px } = fb, hor = Math.round(cam.sky), u = Math.min(H, W * 1.2) / 360, base = hor + Math.round(cam.alt * 112 * u), key = [W, H, hor, base, Math.round(cam.x * 1.3), lightKey].join();
   if (!drawLogo && key === skyKey) px.set(skyPx); else { paintSky(cam, hor, base, drawLogo); skyKey = drawLogo ? '' : key; if (!drawLogo) skyPx = px.slice(); }
   for (let x = 0; x < W; x++) { // rolling sea of fog where the slope vanishes
     const X = x / u + cam.x * 1.5, n = (peak(X * 0.8 + t * 5, 200, 20) + peak(X * 2.2 - t * 8, 300, 8)) * u;
-    for (let y = Math.max(0, Math.round(base - n - 8 * u)); y < Math.min(H, base); y++) px[y * W + x] = mix(px[y * W + x], rgb(226, 237, 250), clamp((y - (base - n - 8 * u)) / (13 * u), 0, 1) * 250 * (1 - cam.alt * 0.7) | 0);
+    for (let y = Math.max(0, Math.round(base - n - 8 * u)); y < Math.min(H, base); y++) px[y * W + x] = mix(px[y * W + x], mix(FOG, rgb(255, 255, 255), 70), clamp((y - (base - n - 8 * u)) / (13 * u), 0, 1) * 250 * (1 - cam.alt * 0.7) | 0);
   }
 }
 function paintSky(cam, hor, base, drawLogo) {
-  const { w: W, h: H, px } = fb, top = rgb(20, 84, 196), low = rgb(158, 212, 250);
+  const { w: W, h: H, px } = fb, top = col(L.top), low = col(L.low);
   for (let y = 0; y < H; y++) px.fill(y < hor ? mix(top, low, Math.min(256, Math.pow(y / hor, 1.25) * 256) | 0) : y < base ? mix(low, FOG, ((y - hor) / (base - hor)) * 256 | 0) : FOG, y * W, y * W + W);
   if (cam.alt > 0) for (let y = hor; y < H; y++) { // looking down on a hazy valley and broken cloud
     const q = (y - hor) / (H - hor), d = 1500 / (y - hor + 5), row = (Math.floor(d * 2.6) & 255) * 256, a = cam.alt * 256 | 0;
@@ -1231,8 +1300,19 @@ function paintSky(cam, hor, base, drawLogo) {
       px[y * W + x] = mix(px[y * W + x], mix(haze, n > 0.6 ? rgb(255, 255, 255) : rgb(206, 226, 250), smooth(0.43, 0.6, n) * 236 | 0), a);
     }
   }
-  const sx = W * 0.1, sy = hor * 0.16, R = Math.min(W, H) * 0.5;
-  for (let y = 0; y < Math.min(hor, sy + R); y++) for (let x = 0; x < Math.min(W, sx + R); x++) { const d = 1 - Math.hypot(x - sx, y - sy) / R; if (d > 0) px[y * W + x] = mix(px[y * W + x], rgb(255, 250, 226), (d * d * d * 230) | 0); }
+  const sx = W * L.sx, sy = hor * L.sy, R = Math.min(W, H) * (0.5 + L.big * 0.35), disc = Math.min(W, H) * (0.028 + L.big * 0.05), sunc = col(L.sun);
+  if (L.stars > 0) for (let i = 0; i < 150; i++) { // stars keep fixed spots in the sky
+    const a = Math.abs(Math.sin(i * 127.1)) * 9301 % 1, b = Math.abs(Math.sin(i * 311.7)) * 4973 % 1, x = a * W | 0, y = b * b * hor * 0.9 | 0, f = L.stars * (1 - y / hor) * (120 + (i % 5) * 34);
+    px[y * W + x] = mix(px[y * W + x], rgb(255, 255, 255), Math.min(256, f) | 0); if (i % 9 === 0 && x + 1 < W) px[y * W + x + 1] = px[y * W + x];
+  }
+  if (L.aurora > 0) for (let x = 0; x < W; x++) for (const [o, amp, c] of [[0, 0.3, rgb(80, 255, 170)], [2.1, 0.16, rgb(150, 110, 255)]]) {
+    const u = x / W, foot = hor * (0.62 - amp + 0.1 * Math.sin(u * 7 + o) + 0.05 * Math.sin(u * 17 + o * 3)), len = hor * (0.3 + 0.1 * Math.sin(u * 23 + o)), ray = 0.6 + 0.4 * Math.sin(u * 90 + Math.sin(u * 31) * 3);
+    for (let y = Math.max(0, foot - len | 0); y < foot; y++) px[y * W + x] = mix(px[y * W + x], c, L.aurora * ray * 170 * ((y - foot + len) / len) ** 1.6 | 0);
+  }
+  for (let y = 0; y < Math.min(hor, sy + R); y++) for (let x = Math.max(0, sx - R | 0); x < Math.min(W, sx + R); x++) {
+    const r = Math.hypot(x - sx, y - sy), d = 1 - r / R;
+    if (d > 0) px[y * W + x] = mix(px[y * W + x], sunc, r < disc && (L.big > 0.05 || L.stars > 0.6) ? 250 : (d * d * d * 230) | 0);
+  }
   if (drawLogo) drawLogo();
   const u = Math.min(H, W * 1.2) / 360;
   for (const [layer, hgt, par, haze] of [[1, 92, 0.5, 120], [0, 56, 1.3, 70]]) {
@@ -1351,6 +1431,12 @@ function scene(cam, g, o) {
       if (q.say && q.z - p.z < (down ? 42 : 34) && q.z > p.z + 2) talk.push([q.say, x, y - (down ? 1.3 : 2.1) * k - 8, down ? GOLD : WHITE]);
     }
   }
+  lines = talk;
+}
+let lines = [];
+/** Drawn after the light is applied, so it stays readable at night. */
+function speech() {
+  const talk = lines;
   const used = [];
   for (const [say, x, y0, c] of talk.reverse().slice(0, 3)) {
     const hw = textW(say) / 2 + 3, X = clamp(x, hw, Math.max(hw, fb.w - hw)); let y = y0;
@@ -1364,19 +1450,20 @@ function player(cam, g, o) {
   const ch = CHARACTERS[o.char], bl = o.pose, s = 1.08;
   if (bl > 0.3) soft(X + up * 4, gy, 0.75 * k / (1 + up * 0.12), 0.24 * k / (1 + up * 0.12), rgb(60, 92, 160), 165 / (1 + up * 0.15));
   const rp = g.ramp, pitch = bl * (Math.atan(hill(p.z - 0.5) - hill(p.z + 0.5)) - (rp ? Math.atan(rp.h / rp.l * 1.35 * ((p.z - rp.z) / rp.l) ** 0.35) : 0)); // board follows the snow
+  const popT = p.air ? clamp(p.airT / 0.42, 0, 1) : 1, pop = p.pop * 0.5 * Math.sin(popT * Math.PI); // nose dips for a nollie, lifts for an ollie
   let tr, pose;
   if (p.wipe > 0) {
     const a = p.tumble;
     pose = ridePose(0.9, 0.2, 0, Math.sin(a * 17)); pose.hl[1] += Math.sin(a * 13) * 0.5; pose.hr[1] += Math.cos(a * 15) * 0.5;
-    const e = smooth(1.5, 0.95, a); // settles upright as the rider recovers
+    const e = g.out ? smooth(1.35, 0.95, a) : smooth(1.5, 0.95, a); // settles upright as the rider recovers
     if (ch.goofy) pose = goofy(pose);
-    tr = { x: p.x, y: p.y + Math.abs(Math.sin(a * 6)) * 0.6 * e, z: p.z, yaw: p.yaw + a * 7 * e, flip: a * 9 * e, lean: Math.sin(a * 8) * 0.7 * e, s };
+    tr = { x: p.x, y: p.y + Math.abs(Math.sin(a * 6)) * 0.6 * e, z: p.z, yaw: p.yaw + a * 7 * e, flip: a * 9 * e, lean: Math.sin(a * 8) * 0.7 * e + (g.out ? 1.4 * (1 - e) : 0), com: 0.75 * (g.out ? e : 1), s };
   } else {
     const sw = (1 - Math.cos(p.yaw)) / 2, w = Math.sin(g.t * 5) * 0.4 + p.vx * 0.06;
     pose = ridePose(p.crouch, p.grab, sw, w);
     if (ch.goofy) pose = goofy(pose);
     if (bl < 1) { pose = lerpPose(STAND, pose, smooth(0, 1, bl)); const br = Math.sin(o.t * 1.7) * 0.006; pose.neck = [pose.neck[0], pose.neck[1] + br * (1 - bl), pose.neck[2]]; }
-    tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - (ch.goofy ? -0.1 : 0.1) * bl + p.lean * 0.35, lean: p.lean, flip: p.flip + pitch, com: 0.75 * clamp(up * 2, 0, 1), s: lerp(1, s, bl) };
+    tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - (ch.goofy ? -0.1 : 0.1) * bl + p.lean * 0.35, lean: p.lean, flip: p.flip + pitch + pop, com: 0.75 * clamp(up * 2, 0, 1), s: lerp(1, s, bl) };
   }
   style.plaid = lerp(1, 2.3, bl); style.line = lerp(1, 3.1, bl); begin(tr); rider(pose, ch, {}, o.pose < 0.5 ? 2 : 1);
   flush(cam, { pix: 2, flat: ch.unlocked ? 0 : rgb(5, 6, 10), alpha: p.safe > 0 && Math.floor(g.t * 14) % 2 ? 0.45 : 1 });
@@ -1411,26 +1498,27 @@ function mirror(x, y, w, h, g) {
     const k = Y * W + X; if (i < 0 || j < 0 || i >= w || j >= h) { px[k] = dang && Math.floor(g.t * 8) % 2 ? rgb(255, 50, 40) : mix(rgb(220, 230, 245), rgb(70, 84, 116), (j / h) * 256 & 255); continue; }
     const base = h * 0.8, n = SNOW[(((j * 3 + g.t * 50) & 255) * 256) + ((i * 3) & 255)], top = base - wall * (0.75 + 0.4 * SNOW[((g.t * 24) & 255) * 256 + ((i * 2) & 255)]);
     const wood = base - h * 0.2 * Math.abs(((i + 3) % 9) / 4.5 - 1) - 3;
-    px[k] = j > base ? mix(rgb(226, 238, 252), rgb(186, 208, 240), (n * 256) | 0) : j > top ? mix(rgb(150, 178, 222), rgb(255, 255, 255), clamp(n * 1.5 - 0.2, 0, 1) * 256 | 0) : j > wood && Math.abs(i - w / 2) > w * (0.2 + near * 0.2) ? rgb(30, 70, 58) : mix(rgb(40, 104, 210), rgb(170, 214, 250), (j / base) * 256 | 0);
+    const c = j > base ? mix(rgb(226, 238, 252), rgb(186, 208, 240), (n * 256) | 0) : j > top ? mix(rgb(150, 178, 222), rgb(255, 255, 255), clamp(n * 1.5 - 0.2, 0, 1) * 256 | 0) : j > wood && Math.abs(i - w / 2) > w * (0.2 + near * 0.2) ? rgb(30, 70, 58) : mix(col(L.top), col(L.low), clamp(j / base, 0, 1) * 256 | 0);
+    px[k] = rgb(LUT[c & 255], LUT[256 + ((c >> 8) & 255)], LUT[512 + ((c >> 16) & 255)]);
   }
   text(Math.ceil(g.gap) + 'M', x + w / 2, y + h + 5, dang ? RED : WHITE, { align: 0.5 });
 }
 
-return { makeCam, sky, ground, scene, snowfall, avalanche, mirror };
+return { setLight, grade, makeCam, sky, ground, scene, speech, snowfall, avalanche, mirror };
 })();
 const m0 = (() => {
 const { default: benBoard } = m1;
 const { default: dallinBoard } = m2;
 const { default: dallinBase } = m3;
 const { fb, setSize, rect, tint, panel, rgb, clamp, lerp, smooth } = m4;
-const { text, textW, logo, GLYPH, WHITE, GOLD, RED, DIM } = m5;
+const { text, textW, logo, GLYPH, INK, WHITE, GOLD, RED, DIM } = m5;
 const { save, persist, addScore, qualifies, cleanName, DEFAULT_KEYS } = m6;
 const { input, bindInput, clearInput, keyName } = m7;
 const { unlock, play, fx, volumes, ambience, suspend } = m8;
-const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES } = m9;
+const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf } = m9;
 const { buildSprites } = m10;
 const { CHARACTERS, setTexture } = m11;
-const { makeCam, sky, ground, scene, snowfall, avalanche, mirror } = m12;
+const { makeCam, setLight, grade, sky, ground, scene, speech, snowfall, avalanche, mirror } = m12;
 
 const cv = document.getElementById('c'), cx = cv.getContext('2d', { alpha: false });
 let img, scale = 1, dpr = 1;
@@ -1503,7 +1591,7 @@ function titleUI() {
 
 const REPO = 'https://github.com/ben-bombs/ben-bombs.github.io';
 function openLink() { if (S.link) { const u = S.link; S.link = null; window.open(u, '_blank', 'noopener'); } }
-const LABEL = { fast: 'SPEED UP', slow: 'SLOW DOWN', left: 'GO LEFT', right: 'GO RIGHT', jump: 'JUMP', spinL: 'SPIN LEFT', spinR: 'SPIN RIGHT', front: 'FRONTFLIP', back: 'BACKFLIP' };
+const LABEL = { fast: 'SPEED UP', slow: 'SLOW DOWN', left: 'GO LEFT', right: 'GO RIGHT', jump: 'JUMP', spinL: 'SPIN LEFT', spinR: 'SPIN RIGHT', front: 'NOLLIE / FRONTFLIP', back: 'OLLIE / BACKFLIP' };
 function box(title, w, h) { const W = fb.w, H = fb.h; w = Math.min(W - 12, w); h = Math.min(H - 8, h); const x = Math.round((W - w) / 2), y = Math.round((H - h) / 2); tint(0, 0, W, H, rgb(6, 12, 34), 120); panel(x, y, w, h); text(title, W / 2, y + 12, GOLD, { k: 2, align: 0.5 }); return { x, y, w, h }; }
 function slider(b, y, label, key) {
   text(label, b.x + 16, y); const x = b.x + b.w - 148;
@@ -1513,7 +1601,9 @@ function slider(b, y, label, key) {
 }
 function scoreRows(x, w, y, dy) {
   if (!save.scores.length) text('NO RUNS YET. GO BOMB IT!', x + w / 2, y + dy * 3, DIM, { align: 0.5 });
-  save.scores.forEach((s, i) => { const c = i === S.rank ? GOLD : i ? WHITE : [rgb(255, 244, 190), rgb(250, 196, 90)]; text(i + 1, x + 22, y + i * dy, DIM, { align: 1 }); text(s.name, x + 34, y + i * dy, c); text(num(s.score), x + w - 74, y + i * dy, c, { align: 1 }); text(num(s.dist) + 'M', x + w - 10, y + i * dy, DIM, { align: 1 }); });
+  text('NAME', x + 34, y, DIM); text('SCORE', x + w - 88, y, DIM, { align: 1 }); text('DISTANCE', x + w - 10, y, DIM, { align: 1 });
+  rect(x + 10, y + 11, w - 20, 1, rgb(84, 116, 176)); y += 17;
+  save.scores.forEach((s, i) => { const c = i === S.rank ? GOLD : i ? WHITE : [rgb(255, 244, 190), rgb(250, 196, 90)]; text(i + 1, x + 22, y + i * dy, DIM, { align: 1 }); text(s.name, x + 34, y + i * dy, c); text(num(s.score), x + w - 88, y + i * dy, c, { align: 1 }); text(num(s.dist) + 'M', x + w - 10, y + i * dy, DIM, { align: 1 }); });
 }
 function menuUI() {
   const W = fb.w, m = S.menu;
@@ -1536,7 +1626,7 @@ function menuUI() {
     btn('GITHUB.COM/BEN-BOMBS', W / 2, y + 4, go, { c: GOLD, pad: 3 }); btn('/BEN-BOMBS.GITHUB.IO', W / 2, y + 17, go, { c: GOLD, pad: 3, nav: false });
     text('NO MOOSE WERE HARMED', W / 2, y + 40, DIM, { align: 0.5 });
   } else if (m === 'scores') {
-    const b = box('SCOREBOARD', 340, 310); scoreRows(b.x, b.w, b.y + 44, 20);
+    const b = box('SCOREBOARD', 340, 310); scoreRows(b.x, b.w, b.y + 40, 19);
     text(`RUNS ${num(save.runs)}   TOTAL ${num(save.meters / 1000)}KM`, W / 2, b.y + b.h - 44, DIM, { align: 0.5 }); btn('BACK', W / 2, b.y + b.h - 20, () => openMenu('options'));
   } else if (m === 'pause') {
     const b = box('PAUSED', 220, 160); btn('RESUME', W / 2, b.y + 50, () => pause(false), { k: 2 }); btn('OPTIONS', W / 2, b.y + 86, () => openMenu('options')); btn('RESTART', W / 2, b.y + 108, retry); btn('QUIT', W / 2, b.y + 130, toTitle);
@@ -1545,7 +1635,11 @@ function menuUI() {
 
 function hud() {
   const g = S.g, W = fb.w, H = fb.h, a = smooth(2.2, 2.8, S.mode === 'intro' ? S.mt : 9); if (!a) return;
-  text('SCORE', 8, 8, DIM); text(num(total(g)), 8, 19, WHITE, { k: 2 }); text(num(g.dist || 0) + 'M', 8, 40, GOLD);
+  text('SCORE', 8, 8, DIM); text(num(total(g)), 8, 19, WHITE, { k: 2 }); text(num(g.dist || 0) + 'M', 8, 40, GOLD); text('STAGE ' + g.stage, 8, 52, DIM);
+  for (let i = 0; i < MAX_WIPES; i++) { // one little board per wipeout left
+    const x = 8 + i * 12, y = 64, on = i < MAX_WIPES - g.wipes, c = on ? (MAX_WIPES - g.wipes === 1 && Math.floor(g.t * 4) % 2 ? rgb(255, 80, 60) : rgb(255, 206, 60)) : rgb(62, 78, 116);
+    rect(x, y + 1, 8, 16, INK); rect(x + 1, y, 6, 18, INK); rect(x + 1, y + 2, 6, 14, c); rect(x + 2, y + 1, 4, 16, c); if (on) { rect(x + 2, y + 5, 4, 2, INK); rect(x + 2, y + 11, 4, 2, INK); }
+  }
   const mw = W < 400 ? 76 : 120, mh = W < 400 ? 28 : 38; mirror(Math.round(W / 2 - mw / 2), 8, mw, mh, g);
   btn('=', W - 12, 8, () => pause(true), { k: 2, align: 1, pad: 8 });
   text(Math.round(g.p.v * MPH) + ' MPH', 8, H - 16, WHITE);
@@ -1559,11 +1653,11 @@ function introUI() {
   const W = fb.w, H = fb.h, t = S.mt, k = W < 400 ? 3 : 5;
   if (t > 1.1 && t < 2.5 && Math.floor(t * 9) % 4) text('AVALANCHE!', W / 2, H * 0.24, RED, { k, align: 0.5 });
   if (t > 2.5) text('BOMB IT!', W / 2, H * 0.24, GOLD, { k: k + (t < 2.6 ? 1 : 0), align: 0.5 });
-  if (t > 1.6) { const l = input.touch ? ['DRAG TO STEER, TAP TO JUMP', 'SWIPE IN THE AIR FOR TRICKS'] : [`${keyName(save.keys.left)}/${keyName(save.keys.right)} STEER   ${keyName(save.keys.fast)}/${keyName(save.keys.slow)} SPEED`, `${keyName(save.keys.jump)} JUMP   ARROWS IN AIR: TRICKS`]; l.forEach((s, i) => text(s, W / 2, H * 0.84 + i * 14, WHITE, { align: 0.5 })); }
+  if (t > 1.6) { const l = input.touch ? ['DRAG TO STEER, TAP TO JUMP', 'SWIPE IN THE AIR FOR TRICKS'] : [`${keyName(save.keys.left)}/${keyName(save.keys.right)} STEER   ${keyName(save.keys.fast)}/${keyName(save.keys.slow)} SPEED`, `${keyName(save.keys.jump)} JUMP   ARROWS: TRICKS`]; l.forEach((s, i) => text(s, W / 2, H * 0.84 + i * 14, WHITE, { align: 0.5 })); }
 }
 
 function overUI() {
-  const W = fb.w, g = S.g; const b = box('BURIED!', 350, S.entering ? 330 : 344); let y = b.y + 36;
+  const W = fb.w, g = S.g; const b = box(g.out ? 'WIPED OUT!' : 'BURIED!', 350, S.entering ? 330 : 344); let y = b.y + 36;
   text(num(total(g)), W / 2, y, WHITE, { k: 3, align: 0.5 }); y += 28;
   text(S.record ? 'NEW BEST!' : 'BEST ' + num(save.best), W / 2, y, S.record ? GOLD : DIM, { align: 0.5 }); y += 15;
   text(`${num(g.dist)}M  ${g.tricks} TRICK${g.tricks === 1 ? '' : 'S'}  ${g.wipes} WIPEOUT${g.wipes === 1 ? '' : 'S'}`, W / 2, y, WHITE, { align: 0.5 }); y += 20;
@@ -1598,12 +1692,13 @@ function draw() {
   let sh = S.mode === 'intro' ? 7 * smooth(0, 0.1, t) * (1 - smooth(1.2, 3.2, t) * 0.8) : S.mode === 'buried' ? 8 * (1 - smooth(0.5, 2, t)) : S.mode === 'run' ? g.shake * 7 + Math.pow(clamp(1 - g.gap / 45, 0, 1), 2) * 3 : 0;
   if (S.menu || !save.shake) sh = 0;
   cam.cx += (Math.random() - 0.5) * sh * 2; cam.gy += (Math.random() - 0.5) * sh * 2;
+  setLight(g.p.z);
   sky(cam, S.t, S.mode === 'title' || S.mode === 'intro' ? drawLogo : null);
   ground(cam, g); scene(cam, g, { char: S.char, pose, t: S.t });
-  snowfall(S.t, S.mode === 'run' ? g.p.v : 2, 0);
   let av = 0;
   if (S.mode === 'intro') av = 0.17 * smooth(0.9, 1.7, t) * (1 - smooth(2.3, 3.4, t)); else if (S.mode === 'run') av = 0.34 * Math.pow(clamp(1 - g.gap / 32, 0, 1), 1.2); else if (S.mode === 'buried') av = lerp(0.34, 1.05, smooth(0, 1.3, t)); else if (S.mode === 'over') av = 1;
-  avalanche(av, S.t);
+  avalanche(av, S.t); grade();
+  if (S.mode !== 'over') { speech(); snowfall(S.t, S.mode === 'run' ? g.p.v : 2, 0); }
   if (S.mode === 'title' && !S.menu) titleUI(); if (S.mode === 'intro') introUI(); if (S.mode === 'run') hud(); if (S.mode === 'over') overUI();
   if (S.menu) { btns = []; menuUI(); }
   cx.putImageData(img, 0, 0);
@@ -1650,7 +1745,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus();
-  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, hold: false };
+  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, addScore, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase });
