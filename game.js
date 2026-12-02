@@ -337,7 +337,7 @@ return { input, held, clearInput, bindInput, keyName };
 })();
 const m8 = (() => {
 const { save } = m6;
-let ac = null, master, music, sfx, verb, noiseBuf, rumble, wind, carve, drive;
+let ac = null, master, music, sfx, verb, noiseBuf, crunchBuf, rumble, wind, carve, drive;
 let song = null, step = 0, next = 0, heat = 0;
 
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -379,14 +379,14 @@ function osc(type, f, t, dur, vol, dest, { det = 0, to = 0, a = 0.006, vib = 0, 
   if (lp) { const f2 = ac.createBiquadFilter(); f2.type = 'lowpass'; f2.frequency.setValueAtTime(lp, t); f2.frequency.exponentialRampToValueAtTime(lp * 0.4, t + dur); n = o.connect(f2); }
   n.connect(g).connect(dest); o.start(t); o.stop(t + dur + a + 0.05);
 }
-function hit(t, dur, vol, type, freq, dest, to = 0) {
+function hit(t, dur, vol, type, freq, dest, to = 0, buf = noiseBuf) {
   const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
-  s.buffer = noiseBuf; f.type = type; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
+  s.buffer = buf; f.type = type; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
   env(g, t, 0.003, vol, dur); s.connect(f).connect(g).connect(dest); s.start(t, Math.random()); s.stop(t + dur + 0.05);
 }
-function loop(type, freq, q = 0.7) {
+function loop(type, freq, q = 0.7, buf = noiseBuf) {
   const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
-  s.buffer = noiseBuf; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0;
+  s.buffer = buf; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0;
   s.connect(f).connect(g).connect(sfx); s.start(); return { f, g };
 }
 
@@ -396,11 +396,13 @@ function unlock() {
     ac = new C(); master = ac.createDynamicsCompressor(); master.connect(ac.destination);
     music = ac.createGain(); sfx = ac.createGain(); music.connect(master); sfx.connect(master);
     noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    crunchBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate); const cr = crunchBuf.getChannelData(0), hold = Math.max(1, Math.round(ac.sampleRate / 1500));
+    for (let i = 0, v = 0, wob = 1; i < cr.length; i++) { if (i % hold === 0) { wob = [1, 0.7, 0.9, 0.5][Math.floor((i / cr.length) * 24) % 4]; v = Math.round((Math.random() * 2 - 1) * 4) / 4; } cr[i] = v * wob; }
     const ir = ac.createBuffer(2, ac.sampleRate * 2.4, ac.sampleRate);
     for (let c = 0; c < 2; c++) { const b = ir.getChannelData(c); for (let i = 0; i < b.length; i++) b[i] = (Math.random() * 2 - 1) * (1 - i / b.length) ** 3; }
     verb = ac.createConvolver(); verb.buffer = ir; const vg = ac.createGain(); vg.gain.value = 0.5; verb.connect(vg).connect(music);
     drive = ac.createWaveShaper(); drive.curve = Float32Array.from({ length: 1024 }, (_, i) => Math.tanh((i / 512 - 1) * 5)); const cab = ac.createBiquadFilter(); cab.type = 'lowpass'; cab.frequency.value = 2600; const dg = ac.createGain(); dg.gain.value = 0.085; drive.connect(cab).connect(dg).connect(music);
-    rumble = loop('lowpass', 95); wind = loop('bandpass', 500); carve = loop('highpass', 2400);
+    rumble = loop('lowpass', 240, 0.7, crunchBuf); wind = loop('bandpass', 500); carve = loop('highpass', 2400);
     volumes();
   }
   if (ac.state !== 'running' && !document.hidden) ac.resume();
@@ -411,7 +413,7 @@ function suspend(on) { if (ac) on ? ac.suspend() : ac.resume(); }
 /** Continuous layers, 0..1 each. danger also adds drive to the run music. */
 function ambience(r, w, c, danger = 0) {
   heat = danger; if (!ac) return; const t = ac.currentTime;
-  rumble.g.gain.setTargetAtTime(r * 2.4, t, 0.08); wind.g.gain.setTargetAtTime(w * 0.16, t, 0.1); wind.f.frequency.setTargetAtTime(350 + w * 900, t, 0.1); carve.g.gain.setTargetAtTime(c * 0.14, t, 0.04);
+  rumble.g.gain.setTargetAtTime(r * 1.1, t, 0.08); wind.g.gain.setTargetAtTime(w * 0.16, t, 0.1); wind.f.frequency.setTargetAtTime(350 + w * 900, t, 0.1); carve.g.gain.setTargetAtTime(c * 0.14, t, 0.04);
 }
 
 function titleStep(t, s) { // one step per beat
@@ -447,7 +449,7 @@ setInterval(() => {
  * 16-bit console style voice: a raspy oscillator pushed through moving vowel filters, then crushed.
  * f and the two formants are [time, Hz] curves.
  */
-let crush, lastScream = -9;
+let crush, lastOof = -9;
 function voice(t, dur, vol, f, f1, f2, { rate = 1, rasp = 0.12, type = 'sawtooth' } = {}) {
   if (!crush) { crush = ac.createWaveShaper(); crush.curve = Float32Array.from({ length: 4096 }, (_, i) => Math.round((i / 2048 - 1) * 20) / 20); const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5200; crush.connect(lp).connect(sfx); }
   const curve = (param, pts, m = 1) => { param.setValueAtTime(pts[0][1] * m, t); for (const [at, v] of pts.slice(1)) param.exponentialRampToValueAtTime(v * m, t + at / rate); };
@@ -465,7 +467,7 @@ function fx(name, k = 1) {
   switch (name) {
     case 'blip': osc('square', 720, t, 0.05, 0.08, sfx); break;
     case 'deny': osc('sawtooth', 130, t, 0.1, 0.16, sfx); osc('sawtooth', 98, t + 0.11, 0.16, 0.16, sfx); break;
-    case 'start': osc('sine', 80, t, 1.2, 0.8, sfx, { to: 28 }); hit(t, 1.6, 0.6, 'lowpass', 400, sfx, 60); seq(['E4', 'G4', 'B4', 'E5'], 0.06); break;
+    case 'start': osc('sine', 80, t, 1.2, 0.8, sfx, { to: 28 }); hit(t, 1.6, 0.7, 'lowpass', 900, sfx, 90, crunchBuf); seq(['E4', 'G4', 'B4', 'E5'], 0.06); break;
     case 'jump': osc('square', 240, t, 0.16, 0.1, sfx, { to: 620 }); hit(t, 0.1, 0.16, 'highpass', 2000, sfx); break;
     case 'launch': osc('sawtooth', 180, t, 0.34, 0.12, sfx, { to: 900, lp: 2500 }); hit(t, 0.3, 0.25, 'bandpass', 700, sfx, 3000); break;
     case 'land': hit(t, 0.2, 0.45 * k, 'lowpass', 900, sfx, 150); osc('sine', 120, t, 0.1, 0.3 * k, sfx, { to: 50 }); break;
@@ -474,12 +476,15 @@ function fx(name, k = 1) {
     case 'close': osc('triangle', 1250, t, 0.12, 0.2, sfx, { to: 1700 }); break;
     case 'crash': hit(t, 0.5, 0.8, 'lowpass', 1800, sfx, 120); osc('sawtooth', 220, t, 0.4, 0.2, sfx, { to: 45 }); break;
     case 'bonk': osc('square', 190, t, 0.12, 0.16 * k, sfx, { to: 70 }); osc('triangle', 520, t + 0.02, 0.1, 0.18 * k, sfx, { to: 260 }); hit(t, 0.16, 0.3 * k, 'lowpass', 1400, sfx, 300); break;
-    case 'scream': if (t - lastScream < 0.3) break; lastScream = t;
-      voice(t, 1.15, 0.5 * k, [[0, 380], [0.07, 720], [0.17, 1010], [0.3, 930], [0.4, 610], [0.48, 860], [0.62, 780], [0.88, 520], [1.15, 300]], [[0, 520], [0.12, 900], [0.3, 1000], [0.42, 700], [0.52, 920], [1.15, 480]], [[0, 1050], [0.15, 1500], [0.4, 1150], [0.55, 1400], [1.15, 850]], { rate: 0.93 + Math.random() * 0.16 }); break;
+    case 'oof': { // a short winded "oo", then a puff of air for the "f"
+      if (t - lastOof < 0.2) break; lastOof = t; const rate = 0.85 + Math.random() * 0.35;
+      voice(t, 0.3, 0.75 * k, [[0, 175], [0.05, 215], [0.16, 150], [0.3, 92]], [[0, 460], [0.08, 390], [0.3, 290]], [[0, 980], [0.08, 840], [0.3, 680]], { rate, rasp: 0.1 });
+      hit(t + 0.22 / rate, 0.13, 0.2 * k, 'bandpass', 3400, sfx, 2200); break;
+    }
     case 'bellow': voice(t, 1.5, 0.75 * k, [[0, 92], [0.18, 150], [0.45, 176], [0.8, 158], [1.15, 120], [1.5, 78]], [[0, 260], [0.25, 520], [0.7, 640], [1.5, 280]], [[0, 700], [0.3, 1050], [0.8, 900], [1.5, 560]], { rasp: 0.2 }); osc('triangle', 88, t, 1.2, 0.2 * k, sfx, { to: 62, a: 0.1, vib: 50 }); break;
     case 'stage': seq(['B4', 'E5', 'G5', 'B5', 'E6'], 0.08, 'sawtooth', 0.1); osc('sine', 110, t, 0.9, 0.4, sfx, { to: 40 }); hit(t, 1.2, 0.22, 'highpass', 4000, sfx); break;
     case 'moose': voice(t, 0.55, 0.24, [[0, 104], [0.15, 150], [0.55, 96]], [[0, 300], [0.2, 480], [0.55, 300]], [[0, 760], [0.55, 640]], { rasp: 0.2 }); break;
-    case 'buried': hit(t, 2.4, 1, 'lowpass', 900, sfx, 50); osc('sine', 70, t, 2, 0.8, sfx, { to: 24 }); seq(['E4', 'D4', 'B3', 'G3', 'E3'], 0.2, 'triangle', 0.22); break;
+    case 'buried': hit(t, 2.4, 0.9, 'lowpass', 1600, sfx, 80, crunchBuf); osc('sine', 70, t, 2, 0.8, sfx, { to: 24 }); seq(['E4', 'D4', 'B3', 'G3', 'E3'], 0.2, 'triangle', 0.22); break;
     case 'key': osc('square', 980, t, 0.03, 0.05, sfx); break;
     case 'record': seq(['G4', 'B4', 'D5', 'G5', 'D5', 'G5'], 0.09); break;
   }
@@ -512,7 +517,7 @@ const LINES = ['PIZZA!', 'MY BAD!', 'FRENCH FRIES!', 'HOW DO I STOP?', 'IS THIS 
 const CRASHED = ['WHO PUT THAT THERE?', 'I MEANT TO DO THAT', 'THE TREE STARTED IT', 'DID ANYONE SEE THAT?', 'TELL MY SKIS I LOVE THEM', 'FIVE MORE MINUTES', 'IS MY HOT DOG OK?', 'SNOW TASTES LIKE SNOW', 'I LIVE HERE NOW', 'CAN I GET A REFUND?', '10 OUT OF 10 LANDING', 'WRONG PEDAL', 'I FOUND THE LODGE'];
 const CRASH_INTO = { tree: ['SORRY, SIR', 'NICE TREE', 'TREE 1, ME 0'], log: ['FLOOR IS LOG', 'THAT LOG CAME FAST'], fence: ['CAUGHT A BIG ONE', 'AM I A FISH NOW?'], moose: ['NICE HORSE', 'BIG DOG!'], skier: ['KEVIN?!', 'OH HI, STEVE', 'WE SHOULD EXCHANGE INFO'] };
 const BACKWARDS = ['WHY IS IT GOING AWAY?', 'I CAN SEE MY CAR!', 'AM I WINNING?'], STOPPED = ['SELFIE TIME', 'IS THIS THE LINE?', 'JUST RESTING', 'ANYONE GOT WIFI?'];
-const ALL_LINES = [...LINES, ...CRASHED, ...Object.values(CRASH_INTO).flat(), ...BACKWARDS, ...STOPPED];
+const ALL_LINES = ['OOF!', ...LINES, ...CRASHED, ...Object.values(CRASH_INTO).flat(), ...BACKWARDS, ...STOPPED];
 const any = (a) => a[(Math.random() * a.length) | 0];
 
 function newRun(seed = (Math.random() * 2 ** 31) | 0, goofy = false) {
@@ -622,11 +627,11 @@ function land(g) {
 }
 
 function bonk(g, o, why) {
-  o.down = 0; o.h = 0.75; o.r = 0.8; o.say = Math.random() < 0.55 ? any(CRASH_INTO[why]) : any(CRASHED); burst(g, o.x, hill(o.z) + 0.7, o.z, 16, 6, 5);
+  o.down = 0; o.h = 0.75; o.r = 0.8; o.say = 'OOF!'; o.after = Math.random() < 0.55 ? any(CRASH_INTO[why]) : any(CRASHED); burst(g, o.x, hill(o.z) + 0.7, o.z, 16, 6, 5);
 }
 /** Skiers weave, get more erratic with distance, and sometimes steer straight into things. */
 function skiing(g, o, dt) {
-  if (o.down !== undefined) { o.down += dt; o.v = Math.max(0, o.v - 14 * dt); o.z += o.v * dt; return; }
+  if (o.down !== undefined) { o.down += dt; if (o.after && o.down > 0.6) { o.say = o.after; o.after = ''; } o.v = Math.max(0, o.v - 14 * dt); o.z += o.v * dt; return; }
   const ahead = o.z - g.p.z; if (!o.v || ahead > 75 || ahead < -6) { o.z += o.v * dt; return; }
   const st = stageOf(g.p.z), wild = clamp(0.2 + (st - 2) * 0.22, 0, 1);
   if ((o.mood -= dt) < 0) { // every second or two, reconsider all life choices
@@ -646,7 +651,7 @@ function skiing(g, o, dt) {
   if (o.aim && o.aim.z < o.z - 1) o.aim = null;
   for (const q of g.objs) if (q !== o && q.type !== 'jump' && Math.abs(q.z - o.z) < 0.6 && Math.abs(q.x - o.x) < q.r + 0.35) {
     bonk(g, o, q.type); o.v *= q.type === 'tree' ? 0 : 0.5; if (q.type === 'skier' && q.down === undefined) bonk(g, q, 'skier');
-    const k = clamp(1 - Math.abs(ahead) / 80, 0.15, 1); fx('bonk', k); fx('scream', k); if (q.type === 'moose') fx('bellow', k);
+    const k = clamp(1 - Math.abs(ahead) / 80, 0.15, 1); fx('bonk', k); fx('oof', k); if (q.type === 'moose') fx('bellow', k);
     break;
   }
 }
@@ -717,7 +722,7 @@ function tick(g, dt) {
     if (p.z - o.z > 3) continue;
     const dx = Math.abs(p.x - o.x) - o.r - 0.22, over = p.y - hill(o.z);
     if (dx < 0 && over < o.h) { const hit = wipeout(g, { tree: 'HUGGED A TREE', log: 'TRIPPED ON A LOG', skier: 'YARD SALE', moose: 'MOOSED', fence: 'CAUGHT IN THE NET' }[o.type]);
-      if (hit && o.type === 'skier') { bonk(g, o, 'skier'); o.v = Math.min(o.v, 6); fx('scream', 1); }
+      if (hit && o.type === 'skier') { bonk(g, o, 'skier'); o.v = Math.min(o.v, 6); fx('oof', 1); }
       if (hit && o.type === 'moose') fx('bellow', 1);
     }
     else if (dx < 0 && o.type !== 'tree') { const s = { log: 80, skier: 400, moose: 600, fence: 150 }[o.type]; g.score += s; say(g, { log: 'LOG HOP', skier: 'SKIER HOP', moose: 'MOOSE HOP', fence: 'FENCE HOP' }[o.type], 0, s); fx('close'); }
@@ -1193,13 +1198,15 @@ function fence() {
   });
 }
 
+/** Avalanche powder ball in a 16-bit palette: flat shades with a dithered step between them. */
+const POWDER = [[112, 146, 206], [160, 190, 234], [208, 226, 250], [255, 255, 255]];
 function puff(seed) {
-  return bake(128, 128, 64, 64, () => {
-    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
-      const dx = (x - 64) / 62, dy = (y - 64) / 62, n = nz(x * 0.9 + seed * 37, y * 0.9 + seed * 11), d = Math.hypot(dx, dy) + (n - 0.5) * 0.5;
-      if (d > 0.82) continue;
-      const l = clamp(0.62 - dx * 0.25 - dy * 0.5 + (n - 0.5) * 0.9, 0, 1);
-      put(x, y, lerp(150, 255, l), lerp(178, 255, l), lerp(222, 255, l));
+  return bake(64, 64, 32, 32, () => {
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const dx = (x - 32) / 30, dy = (y - 32) / 30, n = nz(x * 1.1 + seed * 37, y * 1.1 + seed * 11), a = Math.atan2(dy, dx);
+      if (Math.hypot(dx, dy) > 0.86 + 0.1 * Math.sin(a * 5 + seed * 2)) continue;
+      const l = clamp(0.47 - dx * 0.34 - dy * 0.72 + (n - 0.5) * 0.45, 0, 0.999) * 4;
+      put(x, y, ...POWDER[Math.min(3, (l + ((x + y) & 1 ? 0.14 : -0.14)) | 0)]);
     }
   });
 }
@@ -1467,27 +1474,40 @@ function snowfall(t, v, drift) {
   }
 }
 
-/** Powder wall rolling into frame from behind the camera. a: 0 hidden .. 1 fills the screen. */
+const low = { w: 0, h: 0, px: null, zb: null }, BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+/** Powder wall rolling into frame from behind the camera, in chunky pixels. a: 0 hidden .. 1 fills the screen. */
 function avalanche(a, t) {
   if (a <= 0) return;
-  const { w: W, h: H } = fb, u = Math.min(W, H) / 360, n = Math.ceil(W / (44 * u)) + 2;
+  const full = { ...fb }, W = Math.ceil(full.w / 2), H = Math.ceil(full.h / 2);
+  if (low.w !== W || low.h !== H) Object.assign(low, { w: W, h: H, px: new Uint32Array(W * H) });
+  low.px.fill(0); Object.assign(fb, low);
+  const u = Math.min(W, H) / 180, n = Math.ceil(W / (22 * u)) + 2, tick = Math.floor(t * 15) / 15; // animates at 15 fps, like sprite frames
   for (let row = 0; row < 5; row++) for (let i = 0; i < n; i++) {
-    const h = Math.abs(Math.sin(i * 91.7 + row * 37.3)), x = (i - 0.5 + (row & 1) * 0.5) * 44 * u + Math.sin(t * 2 + h * 9) * 9 * u, e = Math.abs(x / W - 0.5) * 2;
-    const rise = a * H * 1.45 + e * e * a * H * 0.35, y = H + 70 * u - rise + row * (34 * u + a * H * 0.22) + Math.sin(t * (5 + h * 4) + h * 20) * 10 * u, s = (0.75 + h * 0.6 + row * 0.2) * u;
-    sprite(SPR.puffs[(i + row) % 3], x, y, s, s, { flip: h > 0.5, fog: row * 14, fogc: rgb(255, 255, 255) });
+    const h = Math.abs(Math.sin(i * 91.7 + row * 37.3)), x = (i - 0.5 + (row & 1) * 0.5) * 22 * u + Math.sin(tick * 2 + h * 9) * 5 * u, e = Math.abs(x / W - 0.5) * 2;
+    const rise = a * H * 1.45 + e * e * a * H * 0.35, y = H + 35 * u - rise + row * (17 * u + a * H * 0.22) + Math.sin(tick * (5 + h * 4) + h * 20) * 5 * u, s = (0.75 + h * 0.6 + row * 0.2) * u;
+    sprite(SPR.puffs[(i + row) % 3], Math.round(x), Math.round(y), s, s, { flip: h > 0.5 });
   }
-  if (a > 0.75) { const f = smooth(0.75, 1, a) * 256 | 0; for (let i = 0; i < fb.px.length; i++) fb.px[i] = mix(fb.px[i], rgb(246, 250, 255), f); }
+  Object.assign(fb, full);
+  const src = low.px, fade = smooth(0.75, 1, a) * 16, ink = rgb(54, 80, 146), white = rgb(246, 250, 255);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = y * W + x; let c = src[k];
+    if (!c && ((y + 1 < H && src[k + W]) || (x > 0 && src[k - 1]) || (x + 1 < W && src[k + 1]))) c = ink;
+    if (fade > BAYER[(y & 3) * 4 + (x & 3)]) c = white; // whiteout dissolves in as a dither pattern
+    if (!c) continue;
+    for (let j = y * 2; j < Math.min(fb.h, y * 2 + 2); j++) { const q = j * fb.w + x * 2; fb.px[q] = c; if (x * 2 + 1 < fb.w) fb.px[q + 1] = c; }
+  }
 }
 
+const SHADES = [rgb(112, 146, 206), rgb(160, 190, 234), rgb(208, 226, 250), rgb(255, 255, 255)];
 /** Rear-view mirror: how close is it? */
 function mirror(x, y, w, h, g) {
   const { px, w: W } = fb, near = clamp(1 - g.gap / 120, 0, 1), wall = h * (0.06 + near * near * 0.95), dang = g.gap < 28;
   for (let j = -2; j < h + 2; j++) for (let i = -2; i < w + 2; i++) {
     const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= W || Y >= fb.h) continue;
     const k = Y * W + X; if (i < 0 || j < 0 || i >= w || j >= h) { px[k] = dang && Math.floor(g.t * 8) % 2 ? rgb(255, 50, 40) : mix(rgb(220, 230, 245), rgb(70, 84, 116), (j / h) * 256 & 255); continue; }
-    const base = h * 0.8, n = SNOW[(((j * 3 + g.t * 50) & 255) * 256) + ((i * 3) & 255)], top = base - wall * (0.75 + 0.4 * SNOW[((g.t * 24) & 255) * 256 + ((i * 2) & 255)]);
+    const base = h * 0.8, n = SNOW[(((j * 3 + g.t * 50) & 255) * 256) + ((i * 3) & 255)], top = base - wall * (0.75 + 0.4 * SNOW[((g.t * 24) & 255) * 256 + (((i >> 1) * 4) & 255)]);
     const wood = base - h * 0.2 * Math.abs(((i + 3) % 9) / 4.5 - 1) - 3;
-    const c = j > base ? mix(rgb(226, 238, 252), rgb(186, 208, 240), (n * 256) | 0) : j > top ? mix(rgb(150, 178, 222), rgb(255, 255, 255), clamp(n * 1.5 - 0.2, 0, 1) * 256 | 0) : j > wood && Math.abs(i - w / 2) > w * (0.2 + near * 0.2) ? rgb(30, 70, 58) : mix(col(L.top), col(L.low), clamp(j / base, 0, 1) * 256 | 0);
+    const c = j > base ? mix(rgb(226, 238, 252), rgb(186, 208, 240), (n * 256) | 0) : j > top ? (j < top + 1.5 ? rgb(54, 80, 146) : SHADES[clamp((SNOW[((((j >> 1) * 6 + g.t * 50) & 255) * 256) + (((i >> 1) * 6) & 255)] * 1.7 - 0.35) * 4, 0, 3) | 0]) : j > wood && Math.abs(i - w / 2) > w * (0.2 + near * 0.2) ? rgb(30, 70, 58) : mix(col(L.top), col(L.low), clamp(j / base, 0, 1) * 256 | 0);
     px[k] = rgb(LUT[c & 255], LUT[256 + ((c >> 8) & 255)], LUT[512 + ((c >> 16) & 255)]);
   }
   text(Math.ceil(g.gap) + 'M', x + w / 2, y + h + 5, dang ? RED : WHITE, { align: 0.5 });
