@@ -1256,7 +1256,7 @@ const { text, textW, WHITE, GOLD, RED } = m5;
 const VIEW = 205, NS = 170;
 const LOOKS = [
   { top: [20, 84, 196], low: [158, 212, 250], fog: [214, 228, 246], sun: [255, 250, 226], sx: 0.1, sy: 0.16, big: 0, moon: 0, stars: 0, view: 1, veil: 0, clouds: 0, snow: 0, storm: 0, grade: [1, 1, 1] }, // daytime
-  { top: [66, 44, 136], low: [255, 138, 92], fog: [248, 188, 170], sun: [255, 214, 130], sx: 0.26, sy: 0.72, big: 0.8, moon: 0, stars: 0.25, view: 1, veil: 0, clouds: 0, snow: 0, storm: 0, grade: [0.94, 0.76, 0.8] }, // dusk
+  { top: [66, 44, 136], low: [255, 138, 92], fog: [248, 188, 170], sun: [255, 214, 130], sx: 0.37, sy: 0.52, big: 0.8, moon: 0, stars: 0.25, view: 1, veil: 0, clouds: 0, snow: 0, storm: 0, grade: [0.94, 0.76, 0.8] }, // dusk
   { top: [22, 32, 98], low: [96, 134, 214], fog: [146, 174, 222], sun: [250, 250, 238], sx: 0.8, sy: 0.32, big: 0.55, moon: 1, stars: 1, view: 0.8, veil: 0.25, clouds: 0, snow: 0, storm: 0, grade: [0.52, 0.62, 0.94] }, // full moon
   { top: [26, 34, 70], low: [92, 112, 160], fog: [140, 158, 196], sun: [236, 238, 232], sx: 0.8, sy: 0.32, big: 0.55, moon: 1, stars: 0.15, view: 0.5, veil: 0.8, clouds: 1, snow: 1, storm: 0, grade: [0.48, 0.55, 0.74] }, // cloud across the moon, snowing
 ];
@@ -1303,6 +1303,7 @@ function ridge(X, layer) { // jagged alpine skyline made of overlapping triangul
 }
 
 let skyKey = '', skyPx = null;
+const ridgeTop = new Int16Array(8192); // highest mountain row in each column: sun, moon, stars and cloud stay above it
 function sky(cam, t, drawLogo) {
   const { w: W, h: H, px } = fb, hor = Math.round(cam.sky), u = Math.min(H, W * 1.2) / 360, base = hor + Math.round(cam.alt * 112 * u), key = [W, H, hor, base, Math.round(cam.x * 1.3), lightKey].join();
   if (!drawLogo && key === skyKey) px.set(skyPx); else { paintSky(cam, hor, base, drawLogo); skyKey = drawLogo ? '' : key; if (!drawLogo) skyPx = px.slice(); }
@@ -1311,6 +1312,7 @@ function sky(cam, t, drawLogo) {
     for (let y = 0; y < hor; y++) {
       const row = (Math.floor(y / u * 1.5) & 255) * 256, row2 = (Math.floor(y / u * 3.2 + 90) & 255) * 256;
       for (let x = 0; x < W; x++) {
+        if (y >= ridgeTop[x]) continue;
         const n = SNOW[row + (Math.floor(x / u * 0.55 - scud * 9) & 255)] * 0.7 + SNOW[row2 + (Math.floor(x / u * 1.3 - scud * 15) & 255)] * 0.3, a = smooth(0.36 - L.storm * 0.16, 0.56 - L.storm * 0.12, n) * L.clouds; if (a <= 0) continue;
         const k = y * W + x, near = Math.max(0, 1 - Math.hypot(x - mx, y - my) / rr), c = mix(dark, lit, near * 256 | 0), o = px[k];
         px[k] = o >>> 24 === GLOW ? glow(mix(o, rgb(LUT[c & 255], LUT[256 + ((c >> 8) & 255)], LUT[512 + ((c >> 16) & 255)]), a * 205 | 0)) : mix(o, c, a * 225 | 0);
@@ -1333,6 +1335,7 @@ function paintSky(cam, hor, base, drawLogo) {
       px[y * W + x] = mix(px[y * W + x], mix(haze, n > 0.6 ? rgb(255, 255, 255) : rgb(206, 226, 250), smooth(0.43, 0.6, n) * 236 | 0), a);
     }
   }
+  const air = px.slice(); // plain sky: mountains fade into this, never into the sun, stars or logo behind them
   const sx = W * L.sx, sy = hor * L.sy, R = Math.min(W, H) * (0.5 + L.big * 0.35), disc = Math.min(W, H) * (0.028 + L.big * 0.05), sunc = col(L.sun);
   if (L.stars > 0) for (let i = 0; i < 150; i++) { // stars keep fixed spots in the sky
     const a = Math.abs(Math.sin(i * 127.1)) * 9301 % 1, b = Math.abs(Math.sin(i * 311.7)) * 4973 % 1, x = a * W | 0, y = b * b * hor * 0.9 | 0, f = L.stars * (1 - y / hor) * (120 + (i % 5) * 34);
@@ -1347,16 +1350,17 @@ function paintSky(cam, hor, base, drawLogo) {
     }
   }
   if (drawLogo) drawLogo();
-  const u = Math.min(H, W * 1.2) / 360;
+  const u = Math.min(H, W * 1.2) / 360; ridgeTop.fill(H);
   for (const [layer, hgt, par, haze] of [[1, 92, 0.5, 120], [0, 56, 1.3, 70]]) {
     for (let x = 0; x < W; x++) {
       const X = (x - W / 2) / u + cam.x * par + layer * 300 + 900, e = ridge(X, layer), h = (e * hgt + peak(X * 2, 40 + layer * 60, 12) - 6) * u * (1 - cam.alt * 0.24), y0 = Math.max(0, Math.round(base - h));
+      ridgeTop[x] = Math.min(ridgeTop[x], y0);
       const sl = ridge(X + 2, layer) - ridge(X - 2, layer);
       for (let y = y0; y < Math.min(H, base); y++) {
         const dn = (y - y0) / u, n = PEAK[((dn * 3 + layer * 99) & 511) * 512 + ((X * 4 + dn * (sl > 0 ? -2 : 2)) & 511)], lit = sl > 0 ? 1 : 0.0;
         const rock = n > 0.54 + (1 - dn / 60) * 0.07;
         let c = rock ? (lit ? rgb(112, 124, 152) : rgb(62, 80, 122)) : (lit ? rgb(246, 250, 255) : rgb(148, 178, 224));
-        px[y * W + x] = mix(c, px[y * W + x], Math.min(256, haze * (1 - cam.alt * 0.7) + Math.pow((y - y0) / Math.max(1, base - y0 + 8 * (1 - cam.alt)), 2) * (170 + cam.alt * 90)) | 0);
+        px[y * W + x] = mix(c, air[y * W + x], Math.min(256, haze * (1 - cam.alt * 0.7) + Math.pow((y - y0) / Math.max(1, base - y0 + 8 * (1 - cam.alt)), 2) * (170 + cam.alt * 90)) | 0);
       }
     }
   }
@@ -1559,7 +1563,7 @@ function mirror(x, y, w, h, g) {
   text(Math.ceil(g.gap) + 'M', x + w / 2, y + h + 5, dang ? RED : WHITE, { align: 0.5 });
 }
 
-return { setLight, grade, makeCam, sky, ground, scene, speech, snowfall, avalanche, mirror };
+return { LOOKS, setLight, grade, makeCam, ridgeTop, sky, ground, scene, speech, snowfall, avalanche, mirror };
 })();
 const m0 = (() => {
 const { default: benBoard } = m1;
@@ -1573,7 +1577,7 @@ const { unlock, play, fx, volumes, ambience, suspend } = m8;
 const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid } = m9;
 const { buildSprites } = m10;
 const { CHARACTERS, setTexture } = m11;
-const { makeCam, setLight, grade, sky, ground, scene, speech, snowfall, avalanche, mirror } = m12;
+const { makeCam, LOOKS, ridgeTop, setLight, grade, sky, ground, scene, speech, snowfall, avalanche, mirror } = m12;
 
 const cv = document.getElementById('c'), cx = cv.getContext('2d', { alpha: false });
 let img, scale = 1, dpr = 1;
@@ -1800,7 +1804,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus();
-  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, fx, hold: false };
+  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, LOOKS, ridgeTop, makeCam, setLight, sky, fb, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase });
