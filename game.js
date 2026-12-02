@@ -337,7 +337,7 @@ return { input, held, clearInput, bindInput, keyName };
 })();
 const m8 = (() => {
 const { save } = m6;
-let ac = null, master, music, sfx, verb, noiseBuf, crunchBuf, rumble, wind, carve, drive;
+let ac = null, master, music, sfx, verb, noiseBuf, crunchBuf, rumble, wind, carve, drive, gust, whistle, moan;
 let song = null, step = 0, next = 0, heat = 0;
 
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -402,7 +402,7 @@ function unlock() {
     for (let c = 0; c < 2; c++) { const b = ir.getChannelData(c); for (let i = 0; i < b.length; i++) b[i] = (Math.random() * 2 - 1) * (1 - i / b.length) ** 3; }
     verb = ac.createConvolver(); verb.buffer = ir; const vg = ac.createGain(); vg.gain.value = 0.5; verb.connect(vg).connect(music);
     drive = ac.createWaveShaper(); drive.curve = Float32Array.from({ length: 1024 }, (_, i) => Math.tanh((i / 512 - 1) * 5)); const cab = ac.createBiquadFilter(); cab.type = 'lowpass'; cab.frequency.value = 2600; const dg = ac.createGain(); dg.gain.value = 0.085; drive.connect(cab).connect(dg).connect(music);
-    rumble = loop('lowpass', 240, 0.7, crunchBuf); wind = loop('bandpass', 500); carve = loop('highpass', 2400);
+    rumble = loop('lowpass', 240, 0.7, crunchBuf); wind = loop('bandpass', 500); carve = loop('highpass', 2400); gust = loop('bandpass', 380, 0.8); whistle = loop('bandpass', 900, 16); moan = loop('bandpass', 420, 12);
     volumes();
   }
   if (ac.state !== 'running' && !document.hidden) ac.resume();
@@ -410,10 +410,26 @@ function unlock() {
 function volumes() { if (!ac) return; music.gain.setTargetAtTime((save.music / 10) ** 1.5 * 0.9, ac.currentTime, 0.03); sfx.gain.setTargetAtTime((save.sfx / 10) ** 1.5, ac.currentTime, 0.03); }
 function play(name) { if (song !== name) { song = name; step = 0; next = ac ? ac.currentTime + 0.08 : 0; } }
 function suspend(on) { if (ac) on ? ac.suspend() : ac.resume(); }
-/** Continuous layers, 0..1 each. danger also adds drive to the run music. */
-function ambience(r, w, c, danger = 0) {
+/** What each stage sounds like: steady wind, how hard it howls, and which animals call. */
+const AIR = [{ wind: 0.14, howl: 0, call: 'bird' }, { wind: 0.3, howl: 0.03, call: 'crow' }, { wind: 0.28, howl: 0.1, call: 'night' }, { wind: 0.8, howl: 0.45 }, { wind: 1.1, howl: 0.75 }, { wind: 1.3, howl: 0.9 }, { wind: 1.5, howl: 1.1 }];
+const air = (n) => AIR[Math.min(n, AIR.length) - 1];
+let nextCall = 0, airT = -1;
+function atmosphere(k, stage, t01) {
+  const t = ac.currentTime; if (t - airT < 0.05 && k > 0) return; airT = t;
+  const a = air(Math.max(1, stage - 1)), b = air(stage), w = k * (a.wind + (b.wind - a.wind) * t01), h = k * (a.howl + (b.howl - a.howl) * t01);
+  const g = 0.72 + 0.2 * Math.sin(t * 0.55) + 0.13 * Math.sin(t * 1.37 + 1), g2 = 0.6 + 0.4 * Math.sin(t * 0.83 + 2); // slow, uneven gusts
+  gust.g.gain.setTargetAtTime(w * g * 0.24, t, 0.25); gust.f.frequency.setTargetAtTime(260 + g * 260 + w * 120, t, 0.3);
+  whistle.g.gain.setTargetAtTime(h * g * g2 * 0.5, t, 0.3); whistle.f.frequency.setTargetAtTime(640 + g * 420 + 90 * Math.sin(t * 2.1), t, 0.25);
+  moan.g.gain.setTargetAtTime(h * g * 0.6, t, 0.3); moan.f.frequency.setTargetAtTime(270 + g * 170 + 30 * Math.sin(t * 1.7), t, 0.3);
+  if (k < 0.5 || ac.state !== 'running' || !b.call || t < nextCall) return;
+  if (nextCall) fx(b.call, 0.7 + Math.random() * 0.3);
+  nextCall = t + (b.call === 'bird' ? 1.8 + Math.random() * 3 : b.call === 'crow' ? 3.5 + Math.random() * 5 : 5 + Math.random() * 5);
+}
+/** Continuous layers, 0..1 each. danger also adds drive to the run music; outdoors, stage and blend pick the stage's own air. */
+function ambience(r, w, c, danger = 0, outdoors = 0, stage = 1, blend = 1) {
   heat = danger; if (!ac) return; const t = ac.currentTime;
   rumble.g.gain.setTargetAtTime(r * 1.1, t, 0.08); wind.g.gain.setTargetAtTime(w * 0.16, t, 0.1); wind.f.frequency.setTargetAtTime(350 + w * 900, t, 0.1); carve.g.gain.setTargetAtTime(c * 0.14, t, 0.04);
+  atmosphere(outdoors, stage, blend);
 }
 
 function titleStep(t, s) { // one step per beat
@@ -484,6 +500,12 @@ function fx(name, k = 1, delay = 0) {
     case 'grunt': // the riders' own deep, chesty "oof"; k is the rider's voice (lower is deeper)
       voice(t + 0.04, 0.42, 1, [[0, 118], [0.05, 148], [0.18, 108], [0.42, 64]], [[0, 520], [0.07, 420], [0.42, 270]], [[0, 900], [0.1, 760], [0.42, 600]], { rate: k * (0.97 + Math.random() * 0.06), rasp: 0.16 });
       osc('triangle', 112 * k, t + 0.04, 0.26, 0.3, sfx, { to: 58 * k, a: 0.015 }); hit(t + 0.04 + 0.3 / k, 0.15, 0.2, 'bandpass', 2600, sfx, 1600); break;
+    case 'bird': { const f = 2600 + Math.random() * 1300, n = 2 + (Math.random() * 4 | 0), up = Math.random() < 0.5 ? 1.3 : 0.75; for (let i = 0; i < n; i++) osc('triangle', f * (i % 2 ? 1.12 : 1), t + i * 0.11, 0.07, 0.085 * k, sfx, { to: f * up, a: 0.008 }); break; }
+    case 'crow': for (let i = 0, n = 2 + (Math.random() * 2 | 0); i < n; i++) voice(t + i * 0.36, 0.26, 0.2 * k, [[0, 430], [0.06, 520], [0.26, 370]], [[0, 1050], [0.26, 880]], [[0, 1750], [0.26, 1450]], { rasp: 0.5 }); break;
+    case 'night':
+      if (Math.random() < 0.65) [[0, 0.16], [0.34, 0.12], [0.52, 0.12], [0.86, 0.5]].forEach(([at, d]) => osc('triangle', 355, t + at, d, 0.16 * k, sfx, { to: 315, a: 0.05, vib: 14 })); // owl
+      else voice(t, 2.9, 0.2 * k, [[0, 250], [0.5, 470], [1, 540], [1.9, 520], [2.9, 300]], [[0, 380], [0.8, 560], [2.9, 360]], [[0, 800], [0.8, 1050], [2.9, 760]], { rasp: 0.03, type: 'triangle', rate: 0.92 + Math.random() * 0.16 }); // far-off wolf
+      break;
     case 'bellow': voice(t, 1.5, 0.75 * k, [[0, 92], [0.18, 150], [0.45, 176], [0.8, 158], [1.15, 120], [1.5, 78]], [[0, 260], [0.25, 520], [0.7, 640], [1.5, 280]], [[0, 700], [0.3, 1050], [0.8, 900], [1.5, 560]], { rasp: 0.2 }); osc('triangle', 88, t, 1.2, 0.2 * k, sfx, { to: 62, a: 0.1, vib: 50 }); break;
     case 'moose': voice(t, 0.55, 0.24, [[0, 104], [0.15, 150], [0.55, 96]], [[0, 300], [0.2, 480], [0.55, 300]], [[0, 760], [0.55, 640]], { rasp: 0.2 }); break;
     case 'buried': hit(t, 2.4, 0.9, 'lowpass', 1600, sfx, 80, crunchBuf); osc('sine', 70, t, 2, 0.8, sfx, { to: 24 }); seq(['E4', 'D4', 'B3', 'G3', 'E3'], 0.2, 'triangle', 0.22); break;
@@ -508,6 +530,8 @@ const mid = (z) => smooth(120, 520, z) * (Math.sin(z * 0.0046) * 15 + Math.sin(z
 const STAGE = 2000;
 const stageOf = (z) => 1 + Math.floor(Math.max(0, z) / STAGE);
 const MAX_WIPES = 3;
+/** Storm crosswind from stage 5, in units/s to the right. Builds for a few stages, then holds: always well below steering speed. */
+const windAt = (z) => { const n = stageOf(z), w = (k) => (k < 5 ? 0 : Math.min(2.4 + (k - 5) * 0.8, 4)); return lerp(w(n - 1), w(n), smooth(0, 300, z % STAGE)); };
 /** Difficulty: jumps by one per stage, with a gentle climb inside each stage. */
 const level = (z) => stageOf(z) - 1 + 0.35 * ((Math.max(0, z) % STAGE) / STAGE);
 const halfW = (z) => lerp(20.5, 14.5, smooth(300, 22000, z)) + Math.sin(z * 0.006) * 2.5;
@@ -526,7 +550,7 @@ function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
     goofy: !!who.goofy, voice: who.voice || 1,
     r: rng(seed), t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
-    gap: 34, score: 0, tricks: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, lastGap: 20, vmax: TOP, steer: 0,
+    gap: 34, score: 0, tricks: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, lastGap: 20, wind: 0, vmax: TOP, steer: 0,
   };
   spawn(g);
   return g;
@@ -679,7 +703,8 @@ function tick(g, dt) {
     p.v += clamp(tgt - p.v, -14 * dt, (thr > 0.6 ? 17 : p.v < 16 ? 11 : 7) * dt) - Math.abs(steer) * dt * 1.1;
   }
   const grip = p.air ? 1.5 : 7.5;
-  if (p.wipe <= 0) p.vx = lerp(p.vx, steer * (7 + p.v * 0.36), 1 - Math.exp(-grip * dt));
+  g.wind = windAt(d) * (1 + 0.12 * Math.sin(g.t * 0.9) + 0.08 * Math.sin(g.t * 2.3)); // gusts, but never lets up
+  if (p.wipe <= 0) p.vx = lerp(p.vx, steer * (7 + p.v * 0.36) + g.wind, 1 - Math.exp(-grip * dt));
   p.x += p.vx * dt; p.z += p.v * dt;
   const c = mid(p.z), w = halfW(p.z) + 5;
   if (Math.abs(p.x - c) > w - 4 && !p.air && p.wipe <= 0) p.v = Math.max(vmin, p.v - 16 * dt); // deep powder
@@ -709,7 +734,7 @@ function tick(g, dt) {
   }
   p.crouch = lerp(p.crouch, p.air ? 0.75 : 0.38 + thr * 0.3 + Math.abs(steer) * 0.15, 1 - Math.exp(-9 * dt));
   p.grab = lerp(p.grab, !input.touch && p.air && p.airT > 0.25 && p.vy + fall > -8 ? 1 : 0, 1 - Math.exp(-8 * dt));
-  p.lean = lerp(p.lean, p.air ? steer * 0.15 : clamp(p.vx / 26, -0.75, 0.75), 1 - Math.exp(-10 * dt));
+  p.lean = lerp(p.lean, p.air ? steer * 0.15 : clamp((p.vx - g.wind * 1.6) / 26, -0.75, 0.75), 1 - Math.exp(-10 * dt));
   if (!p.air) {
     const i = Math.floor(p.z * 5); for (let k = g.lastT ?? i; k <= i; k++) { g.trail[k & 2047] = p.x; g.trailW[k & 2047] = 0.1 + Math.abs(p.lean) * 0.25 + Math.abs(Math.sin(p.yaw)) * 0.6 + (p.wipe > 0 ? 0.5 : 0); } g.lastT = i + 1;
     if (Math.random() < dt * (8 + Math.abs(p.vx) * 8)) burst(g, p.x - Math.sign(p.vx) * 0.2, p.y, p.z - 0.4, 1, 3 + Math.abs(p.vx) * 0.3, 1 + Math.abs(p.vx) * 0.16);
@@ -741,7 +766,7 @@ function tick(g, dt) {
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, halfW, MPH, ALL_LINES, newRun, say, burst, trickName, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, ALL_LINES, newRun, say, burst, trickName, tick, total };
 })();
 const m11 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth } = m4;
@@ -1230,20 +1255,24 @@ const { text, textW, WHITE, GOLD, RED } = m5;
 
 const VIEW = 205, NS = 170;
 const LOOKS = [
-  { top: [20, 84, 196], low: [158, 212, 250], fog: [214, 228, 246], sun: [255, 250, 226], sx: 0.1, sy: 0.16, big: 0, moon: 0, stars: 0, view: 1, veil: 0, clouds: 0, snow: 0, grade: [1, 1, 1] }, // daytime
-  { top: [66, 44, 136], low: [255, 138, 92], fog: [248, 188, 170], sun: [255, 214, 130], sx: 0.26, sy: 0.72, big: 0.8, moon: 0, stars: 0.25, view: 1, veil: 0, clouds: 0, snow: 0, grade: [0.94, 0.76, 0.8] }, // dusk
-  { top: [22, 32, 98], low: [96, 134, 214], fog: [146, 174, 222], sun: [250, 250, 238], sx: 0.8, sy: 0.32, big: 0.55, moon: 1, stars: 1, view: 0.8, veil: 0.25, clouds: 0, snow: 0, grade: [0.52, 0.62, 0.94] }, // full moon
-  { top: [26, 34, 70], low: [92, 112, 160], fog: [140, 158, 196], sun: [236, 238, 232], sx: 0.8, sy: 0.32, big: 0.55, moon: 1, stars: 0.15, view: 0.5, veil: 0.8, clouds: 1, snow: 1, grade: [0.48, 0.55, 0.74] }, // cloud across the moon, snowing
+  { top: [20, 84, 196], low: [158, 212, 250], fog: [214, 228, 246], sun: [255, 250, 226], sx: 0.1, sy: 0.16, big: 0, moon: 0, stars: 0, view: 1, veil: 0, clouds: 0, snow: 0, storm: 0, grade: [1, 1, 1] }, // daytime
+  { top: [66, 44, 136], low: [255, 138, 92], fog: [248, 188, 170], sun: [255, 214, 130], sx: 0.26, sy: 0.72, big: 0.8, moon: 0, stars: 0.25, view: 1, veil: 0, clouds: 0, snow: 0, storm: 0, grade: [0.94, 0.76, 0.8] }, // dusk
+  { top: [22, 32, 98], low: [96, 134, 214], fog: [146, 174, 222], sun: [250, 250, 238], sx: 0.8, sy: 0.32, big: 0.55, moon: 1, stars: 1, view: 0.8, veil: 0.25, clouds: 0, snow: 0, storm: 0, grade: [0.52, 0.62, 0.94] }, // full moon
+  { top: [26, 34, 70], low: [92, 112, 160], fog: [140, 158, 196], sun: [236, 238, 232], sx: 0.8, sy: 0.32, big: 0.55, moon: 1, stars: 0.15, view: 0.5, veil: 0.8, clouds: 1, snow: 1, storm: 0, grade: [0.48, 0.55, 0.74] }, // cloud across the moon, snowing
 ];
-const look = (n) => LOOKS[(n - 1) % LOOKS.length];
+const BLIZZARD = { ...LOOKS[3], top: [20, 26, 54], low: [84, 100, 142], fog: [132, 148, 184], stars: 0, view: 0.36, veil: 0.96, storm: 1, grade: [0.44, 0.5, 0.68] };
+const blend = (a, b, t) => { const o = {}; for (const k in b) o[k] = Array.isArray(b[k]) ? b[k].map((v, i) => lerp(a[k][i], v, t)) : lerp(a[k], b[k], t); return o; };
+const look = (n) => (n <= 4 ? LOOKS[n - 1] : blend(LOOKS[3], BLIZZARD, Math.min(1, (n - 3) / 4)));
+let lastT = 0, fall = 0, gale = 0, blow = 0, scud = 0; // how far the weather has moved, summed so a change of speed never makes it jump
 let FOG = rgb(214, 228, 246), L = LOOKS[0], lightKey = '';
 const col = (a) => rgb(a[0] | 0, a[1] | 0, a[2] | 0);
 /** Blend the sky and light for distance z, easing in over the first stretch of each stage. */
-function setLight(z) {
+function setLight(z, now, v) {
+  const dt = clamp(now - lastT, 0, 0.1); lastT = now;
+  fall += dt * (0.05 + v * 0.012); gale += dt * (0.22 + L.storm * 0.2); blow += dt * (L.snow * 0.09 + L.storm * 0.5); scud += dt * (1 + L.storm * 3);
   const n = stageOf(z), t = n === 1 ? 1 : Math.round(smooth(0, 220, z % STAGE) * 32) / 32, key = n + ':' + t;
   if (key === lightKey) return; lightKey = key;
-  const b = look(n), a = n === 1 ? b : look(n - 1); L = {};
-  for (const k in b) L[k] = Array.isArray(b[k]) ? b[k].map((v, i) => lerp(a[k][i], v, t)) : lerp(a[k], b[k], t);
+  L = n === 1 ? LOOKS[0] : blend(look(n - 1), look(n), t);
   FOG = col(L.fog);
   for (let i = 0; i < 256; i++) { LUT[i] = i * L.grade[0]; LUT[256 + i] = i * L.grade[1]; LUT[512 + i] = i * L.grade[2]; }
 }
@@ -1282,7 +1311,7 @@ function sky(cam, t, drawLogo) {
     for (let y = 0; y < hor; y++) {
       const row = (Math.floor(y / u * 1.5) & 255) * 256, row2 = (Math.floor(y / u * 3.2 + 90) & 255) * 256;
       for (let x = 0; x < W; x++) {
-        const n = SNOW[row + (Math.floor(x / u * 0.55 + t * 9) & 255)] * 0.7 + SNOW[row2 + (Math.floor(x / u * 1.3 + t * 15) & 255)] * 0.3, a = smooth(0.36, 0.56, n) * L.clouds; if (a <= 0) continue;
+        const n = SNOW[row + (Math.floor(x / u * 0.55 - scud * 9) & 255)] * 0.7 + SNOW[row2 + (Math.floor(x / u * 1.3 - scud * 15) & 255)] * 0.3, a = smooth(0.36 - L.storm * 0.16, 0.56 - L.storm * 0.12, n) * L.clouds; if (a <= 0) continue;
         const k = y * W + x, near = Math.max(0, 1 - Math.hypot(x - mx, y - my) / rr), c = mix(dark, lit, near * 256 | 0), o = px[k];
         px[k] = o >>> 24 === GLOW ? glow(mix(o, rgb(LUT[c & 255], LUT[256 + ((c >> 8) & 255)], LUT[512 + ((c >> 16) & 255)]), a * 205 | 0)) : mix(o, c, a * 225 | 0);
       }
@@ -1475,14 +1504,19 @@ function player(cam, g, o) {
   flush(cam, { pix: 2, flat: ch.unlocked ? 0 : rgb(5, 6, 10), alpha: p.safe > 0 && Math.floor(g.t * 14) % 2 ? 0.45 : 1 });
 }
 
-const R = rng(5), FL = Array.from({ length: 560 }, () => [R(), R(), 0.4 + R() * 0.6]);
-/** A few flakes always drift by; a snowstorm brings many more, bigger and blown sideways. */
+const R = rng(5), FL = Array.from({ length: 1100 }, () => [R(), R(), 0.4 + R() * 0.6]);
+const dab = (x, y, c, a) => { if (x >= 0 && x < fb.w && y >= 0 && y < fb.h) { const k = y * fb.w + x; fb.px[k] = mix(fb.px[k], c, a); } };
+/** A few flakes always drift by; snow brings many more, and the storm drives them sideways with the wind. */
 function snowfall(t, v) {
-  const { w: W, h: H } = fb, n = 120 + L.snow * 440 | 0, white = mix(rgb(255, 255, 255), rgb(176, 190, 226), L.snow * 256 | 0);
+  const { w: W, h: H } = fb, n = 120 + L.snow * 440 + L.storm * 540 | 0, white = mix(rgb(255, 255, 255), rgb(176, 190, 226), L.snow * 256 | 0);
   for (let f = 0; f < n; f++) {
-    const [a, b, d] = FL[f], storm = f >= 120, q = (b + t * (0.05 + v * 0.012 + (storm ? 0.22 : 0)) * d) % 1, spread = 1 + q * v * 0.02;
-    const x = (((a - 0.5) * spread + 0.5 + Math.sin(t * d + a * 9) * 0.01 + L.snow * t * 0.09 * d) % 1 + 1) % 1 * W, y = q * H, len = 1 + v * 0.09 * d, big = storm && d > 0.8 ? 2 : 1;
-    for (let i = 0; i < len; i++) for (let w = 0; w < big; w++) { const X = Math.round(x + (a - 0.5 + L.snow * 0.35) * i * 0.8) + w, Y = Math.round(y + i); if (X >= 0 && X < W && Y >= 0 && Y < H) fb.px[Y * W + X] = mix(fb.px[Y * W + X], white, 90 + d * 120 | 0); }
+    const [a, b, d] = FL[f], storm = f >= 120, q = (b + (fall + (storm ? gale : 0)) * d) % 1, spread = 1 + q * v * 0.02, slant = a - 0.5 + L.snow * 0.35 + L.storm * 1.3;
+    const x = (((a - 0.5) * spread + 0.5 + Math.sin(t * d + a * 9) * 0.01 + blow * d) % 1 + 1) % 1 * W, y = q * H, len = 1 + v * 0.09 * d + L.storm * 3 * d, big = storm && d > 0.8 ? 2 : 1;
+    for (let i = 0; i < len; i++) for (let w = 0; w < big; w++) dab(Math.round(x + slant * i * 0.8) + w, Math.round(y + i), white, 90 + d * 120 | 0);
+  }
+  for (let f = 0; f < L.storm * 18; f++) { // ribbons of snow tearing across the slope, left to right
+    const [a, b, d] = FL[f], len = (50 + d * 90) * Math.min(1, W / 500), x0 = ((a + blow * (1.4 + d)) % 1) * (W + len) - len, y0 = H * (0.36 + b * 0.62);
+    for (let i = 0; i < len; i++) { const e = Math.sin((i / len) * Math.PI); dab(Math.round(x0 + i), Math.round(y0 + Math.sin(i * 0.05 + a * 20 + t * 2) * 4), white, e * (50 + d * 70) | 0); }
   }
 }
 
@@ -1536,7 +1570,7 @@ const { text, textW, logo, GLYPH, INK, WHITE, GOLD, RED, DIM } = m5;
 const { save, persist, addScore, qualifies, cleanName, DEFAULT_KEYS } = m6;
 const { input, bindInput, clearInput, keyName } = m7;
 const { unlock, play, fx, volumes, ambience, suspend } = m8;
-const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf } = m9;
+const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid } = m9;
 const { buildSprites } = m10;
 const { CHARACTERS, setTexture } = m11;
 const { makeCam, setLight, grade, sky, ground, scene, speech, snowfall, avalanche, mirror } = m12;
@@ -1695,12 +1729,12 @@ function update(dt) {
   S.mt += dt; const g = S.g, p = g.p;
   if (S.mode === 'intro') {
     g.t += dt; if (S.mt > 1.9) { p.v = Math.min(20, p.v + dt * 13); p.z += p.v * dt; p.y = worldY(p.z); }
-    ambience(smooth(0, 0.5, S.mt), 0.1, 0);
+    ambience(smooth(0, 0.5, S.mt), 0.1, 0, 0, 0.4);
     if (S.mt > 2.5) play('run');
     if (S.mt > 3.4) { S.mode = 'run'; S.mt = 0; clearInput(); }
   } else if (S.mode === 'run') {
     tick(g, dt); const near = clamp(1 - g.gap / 90, 0, 1);
-    ambience(0.12 + near * near * 0.7, p.v / 40, p.air ? 0 : Math.min(1, Math.abs(p.vx) / 12), near);
+    ambience(0.12 + near * near * 0.7, p.v / 40, p.air ? 0 : Math.min(1, Math.abs(p.vx - g.wind) / 12), near, 1, stageOf(p.z), smooth(0, 220, Math.max(0, p.z) % STAGE));
     if (g.dead) { go('buried'); play('none'); fx('buried'); }
   } else if (S.mode === 'buried') { p.v *= Math.exp(-2 * dt); p.z += p.v * dt; if (!p.air) p.y = worldY(p.z); ambience(1 - smooth(0.4, 2, S.mt), 0, 0); if (S.mt > 2) finish(); }
   else ambience(0, S.mode === 'title' ? 0.12 : 0, 0);
@@ -1713,7 +1747,7 @@ function draw() {
   let sh = S.mode === 'intro' ? 7 * smooth(0, 0.1, t) * (1 - smooth(1.2, 3.2, t) * 0.8) : S.mode === 'buried' ? 8 * (1 - smooth(0.5, 2, t)) : S.mode === 'run' ? g.shake * 7 + Math.pow(clamp(1 - g.gap / 45, 0, 1), 2) * 3 : 0;
   if (S.menu || !save.shake) sh = 0;
   cam.cx += (Math.random() - 0.5) * sh * 2; cam.gy += (Math.random() - 0.5) * sh * 2;
-  setLight(g.p.z);
+  setLight(g.p.z, S.t, S.mode === 'run' ? g.p.v : 2);
   sky(cam, S.t, S.mode === 'title' || S.mode === 'intro' ? drawLogo : null);
   ground(cam, g); scene(cam, g, { char: S.char, pose, t: S.t });
   let av = 0;
@@ -1766,7 +1800,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus();
-  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, addScore, fx, hold: false };
+  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase });
