@@ -1029,11 +1029,11 @@ const anorak = { spec: 10, f: (u, v) => {
   set(58 * n, 60 * n, 70 * n);
 } };
 const DALLIN = {
-  helmet: charcoal, lens: visor, jacket: anorak, hoodie: anorak, glove: solid(36, 37, 44, 0.12), cuff: { f: (u, v) => (v > 0.034 && v < 0.052 ? set(206, 30, 38) : set(50, 52, 60)) }, pants: solid(34, 34, 41, 0.14), boot: solid(30, 30, 36, 0.1),
+  helmet: charcoal, lens: visor, jacket: anorak, hoodie: anorak, glove: solid(36, 37, 44, 0.12), pants: solid(34, 34, 41, 0.14), boot: solid(30, 30, 36, 0.1),
   deck: graphic('dallin', [20, 20, 23], { stripe: true }), base: graphic('dallinBase', [22, 60, 130], { mirror: -1 }), edge: solid(30, 31, 36, 0), bind: solid(34, 35, 41, 0.06, 50), pad: solid(20, 20, 24, 0.06),
 };
 const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1.06 },
-  { name: 'DALLIN', unlocked: true, hat: 'helmet', bindings: 'step', goofy: true, voice: 0.92, skin: DALLIN, bulk: 1.05, hood: 1.2, visor: 1.14, blunt: true },
+  { name: 'DALLIN', unlocked: true, hat: 'helmet', bindings: 'step', goofy: true, voice: 0.92, skin: DALLIN, bulk: 1.05, straightSleeves: true, hood: 1.2, visor: 1.14, blunt: true },
   ...['pom', 'mohawk', 'cowboy', 'bunny', 'long', 'horns', 'afro', 'cap', 'bun'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [1, 0.92, 1.08, 0.94, 0.9, 1.16, 1, 1.05, 0.95][i] }))];
 
 /** Two-bone IK: elbow/knee position bending toward pole. */
@@ -1084,8 +1084,12 @@ function rider(p, ch, skin = {}, hi = 1) {
   for (const [s, hand] of [[-1, p.hl], [1, p.hr]]) {
     const sh = add(add(p.neck, U, -0.085), R, 0.172 * s * b), e = joint(sh, hand, 0.31, 0.3, [s * R[0] * 0.8 - F[0] * 0.4, -0.7, s * R[2] * 0.8 - F[2] * 0.4]);
     const d = norm(sub(hand, e)), wrist = add(hand, d, -0.07);
-    tube(sh, e, 0.104 * b, 0.084 * b, m.jacket, sg >> 1 | 4); tube(e, wrist, 0.085 * b, 0.07 * b, m.jacket, sg >> 1 | 4);
-    tube(add(wrist, d, -0.015), add(wrist, d, 0.025), 0.084, 0.084, m.cuff, sg >> 1 | 4);
+    if (ch.straightSleeves) { // one width from shoulder to glove, no separate cuff
+      tube(sh, e, 0.09 * b, 0.09 * b, m.jacket, sg >> 1 | 4); tube(e, add(wrist, d, 0.035), 0.09 * b, 0.09 * b, m.jacket, sg >> 1 | 4);
+    } else {
+      tube(sh, e, 0.104 * b, 0.084 * b, m.jacket, sg >> 1 | 4); tube(e, wrist, 0.085 * b, 0.07 * b, m.jacket, sg >> 1 | 4);
+      tube(add(wrist, d, -0.015), add(wrist, d, 0.025), 0.084, 0.084, m.cuff, sg >> 1 | 4);
+    }
     tube(add(wrist, d, 0.06), add(hand, d, 0.07), 0.068, 0.06, m.glove, sg >> 1 | 4, 0.8);
     tube(add(hand, d, -0.01), add(add(hand, d, 0.05), [0, 0.035, -0.05]), 0.028, 0.024, m.glove, 6);
   }
