@@ -485,11 +485,12 @@ const mid = (z) => smooth(120, 520, z) * (Math.sin(z * 0.0046) * 15 + Math.sin(z
 const halfW = (z) => lerp(21, 15.5, smooth(300, 6000, z)) + Math.sin(z * 0.006) * 2.5;
 const G = 15.5, PI = Math.PI;
 const MPH = 2.6, TOP = 100 / MPH; // speedometer scale, and top speed in world units
-const LINES = ['PIZZA!', 'MY BAD!', 'FRENCH FRIES!', 'HOW DO I STOP?', 'IS THIS GREEN?', 'ON YOUR LEFT! NO, RIGHT!', 'WHOOOA!', 'WHERE IS THE LODGE?', 'MY LEGS ARE BROCCOLI', 'I PAID $280 FOR THIS', 'ARE THESE SKIS ON WRONG?',
+const LINES = ['PIZZA!', 'MY BAD!', 'FRENCH FRIES!', 'HOW DO I STOP?', 'IS THIS GREEN?', 'ON YOUR LEFT! NO, RIGHT!', 'WHOOOA!', 'WHERE IS THE LODGE?', 'MY LEGS ARE BROCCOLI', 'I PAID 280 BUCKS FOR THIS', 'ARE THESE SKIS ON WRONG?',
   'I SAW THIS ON YOUTUBE', 'LESSONS ARE FOR COWARDS', 'IS SNOW ALWAYS THIS COLD?', 'DO MOOSE BITE?', 'BRAKES? WHAT BRAKES?', 'HOLD MY COCOA', 'WHICH WAY IS DOWN?', 'IS THAT CLOUD GETTING CLOSER?', 'I CAN TOTALLY DO A FLIP', 'WHO PUT A HILL HERE?', 'I THINK I AM A NATURAL', 'ARE WE IN FRANCE?', 'MOM, FILM THIS!'];
 const CRASHED = ['WHO PUT THAT THERE?', 'I MEANT TO DO THAT', 'THE TREE STARTED IT', 'DID ANYONE SEE THAT?', 'TELL MY SKIS I LOVE THEM', 'FIVE MORE MINUTES', 'IS MY HOT DOG OK?', 'SNOW TASTES LIKE SNOW', 'I LIVE HERE NOW', 'CAN I GET A REFUND?', '10 OUT OF 10 LANDING', 'WRONG PEDAL', 'I FOUND THE LODGE'];
 const CRASH_INTO = { tree: ['SORRY, SIR', 'NICE TREE', 'TREE 1, ME 0'], log: ['FLOOR IS LOG', 'THAT LOG CAME FAST'], fence: ['CAUGHT A BIG ONE', 'AM I A FISH NOW?'], moose: ['NICE HORSE', 'BIG DOG!'], skier: ['KEVIN?!', 'OH HI, STEVE', 'WE SHOULD EXCHANGE INFO'] };
 const BACKWARDS = ['WHY IS IT GOING AWAY?', 'I CAN SEE MY CAR!', 'AM I WINNING?'], STOPPED = ['SELFIE TIME', 'IS THIS THE LINE?', 'JUST RESTING', 'ANYONE GOT WIFI?'];
+const ALL_LINES = [...LINES, ...CRASHED, ...Object.values(CRASH_INTO).flat(), ...BACKWARDS, ...STOPPED];
 const any = (a) => a[(Math.random() * a.length) | 0];
 
 function newRun(seed = (Math.random() * 2 ** 31) | 0, goofy = false) {
@@ -705,7 +706,7 @@ function tick(g, dt) {
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, halfW, MPH, newRun, say, burst, trickName, tick, total };
+return { steep, ridgeW, hill, mid, halfW, MPH, ALL_LINES, newRun, say, burst, trickName, tick, total };
 })();
 const m11 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth } = m4;
@@ -1422,11 +1423,11 @@ const { default: benBoard } = m1;
 const { default: dallinBoard } = m2;
 const { default: dallinBase } = m3;
 const { fb, setSize, rect, tint, panel, rgb, clamp, lerp, smooth } = m4;
-const { text, textW, logo, WHITE, GOLD, RED, DIM } = m5;
+const { text, textW, logo, GLYPH, WHITE, GOLD, RED, DIM } = m5;
 const { save, persist, addScore, qualifies, cleanName, DEFAULT_KEYS } = m6;
 const { input, bindInput, clearInput, keyName } = m7;
 const { unlock, play, fx, volumes, ambience, suspend } = m8;
-const { newRun, tick, total, trickName, hill: worldY, MPH } = m9;
+const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES } = m9;
 const { buildSprites } = m10;
 const { CHARACTERS, setTexture } = m11;
 const { makeCam, sky, ground, scene, snowfall, avalanche, mirror } = m12;
@@ -1649,7 +1650,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus();
-  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, hold: false };
+  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase });
