@@ -1,3 +1,5 @@
 # Ben Bombs
 
-A browser game. Coming soon.
+An endless downhill arcade snowboard game. Outrun the avalanche.
+
+**Play: https://ben-bombs.github.io/**
