@@ -283,11 +283,11 @@ return { DEFAULT_KEYS, save, cleanName, persist, qualifies, addScore };
 })();
 const m7 = (() => {
 const { save } = m6;
-const input = { down: new Set(), touch: matchMedia('(pointer: coarse)').matches, steer: 0, throttle: 0, airborne: false, jump: 0, flipTap: 0, spinQ: 0, flipQ: 0 };
-const BAR = 46, SWIPE = 34;
+const input = { down: new Set(), touch: matchMedia('(pointer: coarse)').matches, steer: 0, throttle: 0, jump: 0, flipTap: 0 };
+const BAR = 46;
 const fingers = new Map();
 const held = (a) => input.down.has(save.keys[a]);
-function clearInput() { input.down.clear(); fingers.clear(); input.steer = input.throttle = input.jump = input.flipTap = input.spinQ = input.flipQ = 0; }
+function clearInput() { input.down.clear(); fingers.clear(); input.steer = input.throttle = input.jump = input.flipTap = 0; }
 
 /** handlers: {playing(), key(e) -> handled, tap(x, y), move(x, y), any(), resume()} in CSS pixels. */
 function bindInput(el, h) {
@@ -312,21 +312,13 @@ function bindInput(el, h) {
     input.touch = e.pointerType === 'touch';
     if (h.tap(e.clientX, e.clientY) || !h.playing()) return;
     try { el.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
-    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: 0, air: input.airborne });
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: 0 });
   });
   el.addEventListener('pointermove', (e) => {
     h.move(e.clientX, e.clientY);
     const f = fingers.get(e.pointerId); if (!f) return;
     f.moved = Math.max(f.moved, Math.hypot(e.clientX - f.sx, e.clientY - f.sy));
-    if (f.air !== input.airborne) { f.air = input.airborne; f.x = e.clientX; f.y = e.clientY; }
     const dx = e.clientX - f.x, dy = e.clientY - f.y;
-    if (input.airborne) {
-      if (Math.max(Math.abs(dx), Math.abs(dy)) > SWIPE) {
-        if (Math.abs(dx) > Math.abs(dy)) input.spinQ += Math.sign(dx); else input.flipQ += dy < 0 ? 1 : -1;
-        f.x = e.clientX; f.y = e.clientY;
-      }
-      return;
-    }
     if (Math.abs(dx) > BAR) f.x = e.clientX - Math.sign(dx) * BAR;
     if (Math.abs(dy) > BAR) f.y = e.clientY - Math.sign(dy) * BAR;
     input.steer = (e.clientX - f.x) / BAR; input.throttle = (f.y - e.clientY) / BAR;
@@ -591,9 +583,8 @@ function rampAt(g, x, z) {
 }
 
 /** Turn toward a target in half (spin) or whole (flip) turns; holding the key keeps extending it. */
-function turn(p, key, dir, q, unit, rate, dt) {
+function turn(p, key, dir, unit, rate, dt) {
   const T = key + 'T';
-  if (q) p[T] = Math.round((p[T] + q * unit) / unit) * unit;
   if (dir && (p[T] - p[key]) * dir < 0.12) p[T] = (dir > 0 ? Math.floor(p[key] / unit + 0.05) + 1 : Math.ceil(p[key] / unit - 0.05) - 1) * unit;
   const d = p[T] - p[key], s = rate * dt; p[key] = Math.abs(d) <= s ? p[T] : p[key] + Math.sign(d) * s;
   return Math.abs(d) > 1e-4;
@@ -627,7 +618,7 @@ function land(g) {
     pts = Math.round(pts * (1 + (g.combo - 1) * 0.5) / 10) * 10; g.score += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts);
     say(g, trickName(flips, turns, sw, g.goofy, p.pop > 0) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves);
     p.v = Math.min(g.vmax * 1.08, p.v + 3 + f * 2); g.gap += 4 + f * 4;
-  } else if (p.airT > 1.1) { const a = Math.round(p.airT * 10) * 10; g.score += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); }
+  } else if (p.airT > 1.1) { const a = Math.round(p.airT * 10) * 10; g.score += a; say(g, input.touch ? 'BIG AIR' : sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); }
 }
 
 function bonk(g, o, why) {
@@ -689,7 +680,7 @@ function tick(g, dt) {
   p.x = clamp(p.x, c - w, c + w); if (p.z < 60) p.x = clamp(p.x, 1 - ridgeW(p.z), ridgeW(p.z) - 1);
 
   const ramp = rampAt(g, p.x, p.z), floor = hill(p.z) + (ramp ? ramp.h * ((p.z - ramp.z) / ramp.l) ** 1.35 : 0);
-  const launch = (vy, s) => { p.air = true; p.gSpin = 0; p.airT = 0; p.vy = vy - fall; p.yaw0 = Math.round(p.yaw / PI) * PI; p.flip = p.flipT = 0; input.flipTap = 0; input.jump = 0; input.spinQ = input.flipQ = 0; fx(s); burst(g, p.x, p.y, p.z, 8, 4, 2); };
+  const launch = (vy, s) => { p.air = true; p.gSpin = 0; p.airT = 0; p.vy = vy - fall; p.yaw0 = Math.round(p.yaw / PI) * PI; p.flip = p.flipT = 0; input.flipTap = 0; input.jump = 0; fx(s); burst(g, p.x, p.y, p.z, 8, 4, 2); };
   if (!p.air) {
     const tap = p.wipe <= 0 ? input.flipTap : 0; p.pop = tap > 0 ? 1 : -1; // up arrow pops off the nose, down arrow and jump off the tail
     if (tap) { input.jump = 0.13; p.flipLock = true; flip = 0; say(g, tap > 0 ? 'NOLLIE' : 'OLLIE'); }
@@ -698,22 +689,20 @@ function tick(g, dt) {
     else p.y = floor;
   }
   g.ramp = p.air ? null : ramp;
-  input.airborne = p.air;
   if (p.air) {
     p.airT += dt; p.vy -= G * dt; p.y += p.vy * dt;
-    if (p.wipe <= 0) { turn(p, 'yaw', spin, input.spinQ, PI, 7.4, dt); turn(p, 'flip', flip, input.flipQ, 2 * PI, 6.9, dt); if (p.flip && !p.flipSnd) fx('spin'); p.flipSnd = !!p.flip; }
+    if (p.wipe <= 0) { turn(p, 'yaw', spin, PI, 7.4, dt); turn(p, 'flip', flip, 2 * PI, 6.9, dt); if (p.flip && !p.flipSnd) fx('spin'); p.flipSnd = !!p.flip; }
     if (p.y <= floor) { p.y = floor; if (p.wipe > 0) { p.air = false; p.vy = 0; } else land(g); }
   } else if (p.wipe <= 0) {
-    const a = p.yaw, going = turn(p, 'yaw', spin, 0, PI, 7, dt); p.gSpin += p.yaw - a;
+    const a = p.yaw, going = turn(p, 'yaw', spin, PI, 7, dt); p.gSpin += p.yaw - a;
     if (going) p.v = Math.max(vmin, p.v - 1.5 * dt);
     if (!going && p.gSpin) { // a half turn on snow is a revert; a full turn or more is a flatspin
       const n = Math.abs(Math.round(p.gSpin / PI)), pts = n > 1 ? n * 25 : 10; p.gSpin = 0;
       if (n) { g.score += pts; say(g, n > 1 ? 'FLATSPIN ' + n * 180 : 'REVERT', 0, pts); }
     }
   }
-  input.spinQ = input.flipQ = 0;
   p.crouch = lerp(p.crouch, p.air ? 0.75 : 0.38 + thr * 0.3 + Math.abs(steer) * 0.15, 1 - Math.exp(-9 * dt));
-  p.grab = lerp(p.grab, p.air && p.airT > 0.25 && p.vy + fall > -8 ? 1 : 0, 1 - Math.exp(-8 * dt));
+  p.grab = lerp(p.grab, !input.touch && p.air && p.airT > 0.25 && p.vy + fall > -8 ? 1 : 0, 1 - Math.exp(-8 * dt));
   p.lean = lerp(p.lean, p.air ? steer * 0.15 : clamp(p.vx / 26, -0.75, 0.75), 1 - Math.exp(-10 * dt));
   if (!p.air) {
     const i = Math.floor(p.z * 5); for (let k = g.lastT ?? i; k <= i; k++) { g.trail[k & 2047] = p.x; g.trailW[k & 2047] = 0.1 + Math.abs(p.lean) * 0.25 + Math.abs(Math.sin(p.yaw)) * 0.6 + (p.wipe > 0 ? 0.5 : 0); } g.lastT = i + 1;
@@ -1608,10 +1597,10 @@ function scoreRows(x, w, y, dy) {
 function menuUI() {
   const W = fb.w, m = S.menu;
   if (m === 'options') {
-    const b = box('OPTIONS', 360, 344); let y = b.y + 38;
+    const b = box('OPTIONS', 360, input.touch ? 228 : 344); let y = b.y + 38;
     if (input.touch) {
       text('KEYBINDING OFF ON TOUCH', W / 2, y, DIM, { align: 0.5 }); y += 22;
-      for (const [a, c] of [['DRAG SIDEWAYS', 'STEER'], ['DRAG UP/DOWN', 'SPEED'], ['TAP', 'JUMP'], ['IN THE AIR:', ''], ['SWIPE SIDEWAYS', 'SPIN'], ['SWIPE UP', 'FRONTFLIP'], ['SWIPE DOWN', 'BACKFLIP']]) { text(a, b.x + 16, y); text(c, b.x + b.w - 16, y, GOLD, { align: 1 }); y += 19; }
+      for (const [a, c] of [['DRAG SIDEWAYS', 'STEER'], ['DRAG UP/DOWN', 'SPEED'], ['TAP', 'JUMP']]) { text(a, b.x + 16, y); text(c, b.x + b.w - 16, y, GOLD, { align: 1 }); y += 19; }
     } else for (const k in DEFAULT_KEYS) { text(LABEL[k], b.x + 16, y); const wait = S.bind === k; btn(wait ? 'PRESS KEY' : keyName(save.keys[k]), b.x + b.w - 16, y, () => { S.bind = k; fx('blip'); }, { align: 1, c: wait ? RED : WHITE, pad: 5, w: 72 }); y += 19; }
     y += 5; slider(b, y, 'MUSIC', 'music'); slider(b, y + 20, 'SOUND', 'sfx'); text('SCREEN SHAKE', b.x + 16, y + 40);
     btn(save.shake ? 'ON' : 'OFF', b.x + b.w - 16, y + 40, () => { save.shake = !save.shake; persist(); fx('blip'); }, { align: 1, w: 24 });
@@ -1653,14 +1642,14 @@ function introUI() {
   const W = fb.w, H = fb.h, t = S.mt, k = W < 400 ? 3 : 5;
   if (t > 1.1 && t < 2.5 && Math.floor(t * 9) % 4) text('AVALANCHE!', W / 2, H * 0.24, RED, { k, align: 0.5 });
   if (t > 2.5) text('BOMB IT!', W / 2, H * 0.24, GOLD, { k: k + (t < 2.6 ? 1 : 0), align: 0.5 });
-  if (t > 1.6) { const l = input.touch ? ['DRAG TO STEER, TAP TO JUMP', 'SWIPE IN THE AIR FOR TRICKS'] : [`${keyName(save.keys.left)}/${keyName(save.keys.right)} STEER   ${keyName(save.keys.fast)}/${keyName(save.keys.slow)} SPEED`, `${keyName(save.keys.jump)} JUMP   ARROWS: TRICKS`]; l.forEach((s, i) => text(s, W / 2, H * 0.84 + i * 14, WHITE, { align: 0.5 })); }
+  if (t > 1.6) { const l = input.touch ? ['DRAG TO STEER, TAP TO JUMP', 'DRAG UP TO GO FASTER'] : [`${keyName(save.keys.left)}/${keyName(save.keys.right)} STEER   ${keyName(save.keys.fast)}/${keyName(save.keys.slow)} SPEED`, `${keyName(save.keys.jump)} JUMP   ARROWS: TRICKS`]; l.forEach((s, i) => text(s, W / 2, H * 0.84 + i * 14, WHITE, { align: 0.5 })); }
 }
 
 function overUI() {
   const W = fb.w, g = S.g; const b = box(g.out ? 'WIPED OUT!' : 'BURIED!', 350, S.entering ? 330 : 344); let y = b.y + 36;
   text(num(total(g)), W / 2, y, WHITE, { k: 3, align: 0.5 }); y += 28;
   text(S.record ? 'NEW BEST!' : 'BEST ' + num(save.best), W / 2, y, S.record ? GOLD : DIM, { align: 0.5 }); y += 15;
-  text(`${num(g.dist)}M  ${g.tricks} TRICK${g.tricks === 1 ? '' : 'S'}  ${g.wipes} WIPEOUT${g.wipes === 1 ? '' : 'S'}`, W / 2, y, WHITE, { align: 0.5 }); y += 20;
+  text(`${num(g.dist)}M  ${input.touch ? '' : `${g.tricks} TRICK${g.tricks === 1 ? '' : 'S'}  `}${g.wipes} WIPEOUT${g.wipes === 1 ? '' : 'S'}`, W / 2, y, WHITE, { align: 0.5 }); y += 20;
   if (S.entering) {
     text('ENTER YOUR NAME', W / 2, y, GOLD, { align: 0.5 }); y += 15;
     for (let i = 0; i < 10; i++) { const x = W / 2 - 80 + i * 16; text(S.name[i] || '_', x + 1, y, i === S.name.length && S.t % 0.6 < 0.3 ? GOLD : WHITE, { k: 2 }); } y += 30;
