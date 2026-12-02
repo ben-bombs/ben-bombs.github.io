@@ -1251,6 +1251,60 @@ function buildSprites() {
 return { SPR, buildSprites };
 })();
 const m12 = (() => {
+const { fb, rgb, mix, clamp, smooth } = m4;
+const BEN = {
+  art: [
+    '......oooo', '....oohhhh', '...ohhhhvv', '..ohllhhvv', '..ohllhhhh', '.ohllvvhhh', '.ohlhvvhhh', '.ohlhhhhhh', '.ohhhhhhhh', '.odddddddd',
+    'osssssssss', 'ossggggggg', 'ossggggggg', 'ossggggggg', '.osggggggs', '.oossssssm', '..ommmmmmm', '..onnnnnnn', '...onnnnnn', '....oooooo'],
+  h: [108, 126, 144], l: [164, 184, 204], d: [70, 84, 100], v: [26, 30, 38], s: [34, 34, 42], m: [48, 48, 56], n: [126, 126, 136], lens: [[255, 170, 40], [255, 92, 16]],
+};
+const DALLIN = {
+  art: [
+    '.....ooooo', '...oohhhhh', '..ohhhhhdd', '..ohllhhdd', '.ohllhhhdd', '.ohllvhhdd', '.ohlhvhhdd', '.ohlhvhhdd', '.ohhhhhhhh', 'ohhvvvvvvv',
+    'ohhggggggg', 'ohgggggggg', 'ohgggggggg', 'ohgggggggg', 'ohhggggggg', 'ohhhggggvv', '.ohhmmmmmm', '.oohmmmmmm', '...onnnnnn', '....oooooo'],
+  h: [72, 75, 86], l: [122, 127, 142], d: [52, 54, 63], v: [12, 12, 16], s: [12, 12, 16], m: [30, 30, 36], n: [48, 50, 59], lens: [[255, 44, 40], [255, 206, 48]],
+};
+const FACES = { BEN, DALLIN }, N = 20, INK = [10, 14, 34];
+const HEAD = N;
+const CRACK = [[12, 1], [12, 2], [11, 3], [11, 4], [12, 5], [13, 5], [10, 5], [13, 6], [9, 6], [14, 7], [10, 7], [10, 8], [15, 8], [9, 9], [11, 9], [9, 10], [12, 10], [8, 11], [12, 11], [13, 12], [7, 12], [8, 12], [6, 13], [14, 13], [9, 13], [5, 14], [10, 14], [15, 14]];
+const cache = {};
+/** Two pictures per rider: the head as worn, and the greyed-out one. */
+function bakeHead(name) {
+  const f = FACES[name] || BEN, live = new Uint32Array(N * N), dead = new Uint32Array(N * N), lens = new Uint8Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let k = f.art[y][x < N / 2 ? x : N - 1 - x]; if (k === '.') continue;
+    if (x >= N / 2 && k === 'l') k = 'h'; else if (x > 15 && k === 'h') k = 'd'; // lit from the left, like the riders
+    let c = k === 'o' ? INK : f[k];
+    if (k === 'g') { const t = clamp((y - 10) / 5, 0, 1); c = f.lens[0].map((v, i) => v + (f.lens[1][i] - v) * t); if (x + y === 17 || x + y === 18) c = c.map((v) => v + (255 - v) * 0.65); lens[y * N + x] = 1; }
+    const g = k === 'o' ? 0 : (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) * 0.45 + 34;
+    live[y * N + x] = rgb(c[0] | 0, c[1] | 0, c[2] | 0); dead[y * N + x] = k === 'o' ? rgb(...INK) : rgb(g * 0.92 | 0, g * 0.97 | 0, g * 1.12 | 0);
+  }
+  return { live, dead, lens };
+}
+const dot = (x, y, c) => { if (x >= 0 && y >= 0 && x < fb.w && y < fb.h) fb.px[y * fb.w + x] = c; };
+/** since: seconds since this head was lost, or -1 while it is still in play. alarm: draw the warning border. */
+function head(name, x0, y0, since = -1, alarm = false) {
+  const { live, dead, lens } = cache[name] || (cache[name] = bakeHead(name)), lost = since >= 0;
+  const at = (x, y) => x >= 0 && y >= 0 && x < N && y < N && live[y * N + x];
+  if (alarm) for (let y = -2; y < N + 2; y++) for (let x = -2; x < N + 2; x++) { // two-pixel border hugging the head
+    if (at(x, y)) continue; let near = false;
+    for (let j = -2; j <= 2 && !near; j++) for (let i = -2; i <= 2; i++) if (Math.abs(i) + Math.abs(j) < 4 && at(x + i, y + j)) { near = true; break; }
+    if (near) dot(x0 + x, y0 + y, rgb(255, 48, 40));
+  }
+  const ox = lost && since < 0.4 ? Math.round(Math.sin(since * 75) * 2 * (1 - since / 0.4)) : 0, grey = lost ? smooth(0.4, 0.95, since) * 256 | 0 : 0, flash = lost ? clamp(1 - since / 0.14, 0, 1) * 220 | 0 : 0;
+  for (let k = 0; k < N * N; k++) if (live[k]) dot(x0 + ox + k % N, y0 + (k / N | 0), mix(mix(live[k], dead[k], grey), rgb(255, 255, 255), flash));
+  if (!lost) return;
+  const n = Math.ceil(clamp(since / 0.45, 0, 1) * CRACK.length);
+  for (let i = 0; i < n; i++) { const [x, y] = CRACK[i], k = y * N + x; if (live[k]) dot(x0 + ox + x, y0 + y, lens[k] ? mix(rgb(255, 255, 255), rgb(176, 184, 204), grey) : rgb(...INK)); }
+  if (since < 0.8) for (let i = 0; i < 9; i++) { // chips fly off and drop
+    const vx = (i - 4) * 9 + 3, x = 11 + i * 0.4 + vx * since, y = 6 + (i % 3) * 3 - (34 + (i * 17) % 23) * since + 120 * since * since;
+    dot(Math.round(x0 + x), Math.round(y0 + y), i % 2 ? live[12 * N + 5] : live[7 * N + 3]);
+  }
+}
+
+return { HEAD, head };
+})();
+const m13 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth, noiseTex, sprite, soft, rng } = m4;
 const { hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m9;
 const { SPR } = m10;
@@ -1581,7 +1635,8 @@ const { unlock, play, fx, volumes, ambience, suspend } = m8;
 const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid } = m9;
 const { buildSprites } = m10;
 const { CHARACTERS, setTexture } = m11;
-const { makeCam, LOOKS, ridgeTop, setLight, grade, sky, ground, scene, speech, snowfall, avalanche, mirror } = m12;
+const { head, HEAD } = m12;
+const { makeCam, LOOKS, ridgeTop, setLight, grade, sky, ground, scene, speech, snowfall, avalanche, mirror } = m13;
 
 const cv = document.getElementById('c'), cx = cv.getContext('2d', { alpha: false });
 let img, scale = 1, dpr = 1;
@@ -1699,9 +1754,9 @@ function menuUI() {
 function hud() {
   const g = S.g, W = fb.w, H = fb.h, a = smooth(2.2, 2.8, S.mode === 'intro' ? S.mt : 9); if (!a) return;
   text('SCORE', 8, 8, DIM); text(num(total(g)), 8, 19, WHITE, { k: 2 }); text(num(g.dist || 0) + 'M', 8, 40, GOLD);
-  for (let i = 0; i < MAX_WIPES; i++) { // one little board per wipeout left
-    const x = 8 + i * 12, y = 54, on = i < MAX_WIPES - g.wipes, c = on ? (MAX_WIPES - g.wipes === 1 && Math.floor(g.t * 4) % 2 ? rgb(255, 80, 60) : rgb(255, 206, 60)) : rgb(62, 78, 116);
-    rect(x, y + 1, 8, 16, INK); rect(x + 1, y, 6, 18, INK); rect(x + 1, y + 2, 6, 14, c); rect(x + 2, y + 1, 4, 16, c); if (on) { rect(x + 2, y + 5, 4, 2, INK); rect(x + 2, y + 11, 4, 2, INK); }
+  const left = MAX_WIPES - g.wipes, who = CHARACTERS[S.char].name;
+  for (let i = 0; i < MAX_WIPES; i++) { // one head per wipeout left; the newest loss cracks and greys while the rider tumbles
+    head(who, 8 + i * (HEAD + 4), 55, i < left ? -1 : i === left && g.p.wipe > 0 ? 1.5 - g.p.wipe : 9, left === 1 && i === 0 && Math.floor(g.t * 5) % 2 === 0);
   }
   const mw = W < 400 ? 76 : 120, mh = W < 400 ? 28 : 38; mirror(Math.round(W / 2 - mw / 2), 8, mw, mh, g);
   btn('=', W - 12, 8, () => pause(true), { k: 2, align: 1, pad: 8 });
@@ -1808,7 +1863,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus();
-  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, LOOKS, ridgeTop, makeCam, setLight, sky, fb, fx, hold: false };
+  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase });
