@@ -1632,7 +1632,7 @@ const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', chinStrap: tru
     stats: { top: 4, trick: 5, turn: 6, jump: 10 }, skill: { id: 'angel', name: 'SNOW ANGEL', text: 'GROWS WINGS OF ICE AND GLIDES OVER EVERYTHING FOR A FEW SECONDS.' } },
   { name: 'LUKE', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1, skin: LUKE, size: 0.985, bulk: 1.03, long: true, straightSleeves: 0.098, softHood: true, hood: 1.1,
     stats: { top: 5, trick: 6, turn: 7, jump: 7 }, skill: { id: 'kami', name: 'KAMIKAZE', text: 'WHEEEE!' } },
-  { name: 'BROOKE', unlocked: false, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.97, size: 0.955, bulk: 0.95, shoulders: 0.89, straightSleeves: 0.094, ponytail: { len: 0.8, out: 0.02, loose: true, sweep: 1 }, hood: 1.1,
+  { name: 'BROOKE', unlocked: true, shadow: true, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.97, size: 0.955, bulk: 0.95, shoulders: 0.89, straightSleeves: 0.094, ponytail: { len: 0.8, out: 0.02, loose: true, sweep: 1 }, hood: 1.1,
     skin: { helmet: solid(40, 40, 46) }, facts: true,
     stats: { top: 6, trick: 4, turn: 8, jump: 7 }, skill: { id: 'hug', name: 'TREE HUGGER', text: 'FOR 10 SECONDS TREES BEND OUT OF HER WAY, AND EVERY ONE SHE BRUSHES PAST IS WORTH 15 POINTS.' } },
   ...['mohawk', 'cowboy', 'bunny', 'horns', 'afro', 'cap'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [0.92, 1.08, 0.94, 1.16, 1, 1.05][i] }))];
@@ -1934,7 +1934,8 @@ const LUKE = { // black shell, wide mirrored lens, black balaclava
     'osgggggggg', 'osgggggggg', 'osgggggggg', 'osgggggggs', '.osgggggss', '.oossssmmm', '..ommmmmmm', '..ommmmmmm', '..onmmmmmm', '...onnmmmm'],
   h: [56, 59, 70], l: [112, 117, 134], d: [38, 40, 48], v: [10, 10, 14], s: [22, 22, 28], m: [24, 24, 29], n: [60, 94, 76], lens: [[255, 206, 60], [255, 70, 20]],
 };
-const FACES = { BEN, DALLIN, JAMAY, CIARA, LUKE }, N = 20, INK = [10, 14, 34];
+const BLACK = [13, 15, 22], BROOKE = { art: CIARA.art, shadow: true, h: BLACK, l: [34, 40, 50], d: BLACK, v: BLACK, s: BLACK, m: BLACK, n: BLACK, f: BLACK, y: BLACK, lens: [BLACK, BLACK] }; // blacked out for now
+const FACES = { BEN, DALLIN, JAMAY, CIARA, LUKE, BROOKE }, N = 20, INK = [10, 14, 34];
 const HEAD = N;
 const CRACK = [[12, 1], [12, 2], [11, 3], [11, 4], [12, 5], [13, 5], [10, 5], [13, 6], [9, 6], [14, 7], [10, 7], [10, 8], [15, 8], [9, 9], [11, 9], [9, 10], [12, 10], [8, 11], [12, 11], [13, 12], [7, 12], [8, 12], [6, 13], [14, 13], [9, 13], [5, 14], [10, 14], [15, 14]];
 const cache = {};
@@ -1945,8 +1946,8 @@ function bakeHead(name) {
     let k = f.art[y][x < N / 2 ? x : N - 1 - x]; if (k === '.') continue;
     if (x >= N / 2 && k === 'l') k = 'h'; else if (x > 15 && k === 'h') k = 'd'; // lit from the left, like the riders
     let c = k === 'o' ? INK : f[k];
-    if (k === 'g') { const t = clamp((y - 10) / 5, 0, 1); c = f.lens[0].map((v, i) => v + (f.lens[1][i] - v) * t); if (x + y === 17 || x + y === 18) c = c.map((v) => v + (255 - v) * 0.65); lens[y * N + x] = 1; }
-    const g = k === 'o' ? 0 : (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) * 0.45 + 34;
+    if (k === 'g') { const t = clamp((y - 10) / 5, 0, 1); c = f.lens[0].map((v, i) => v + (f.lens[1][i] - v) * t); if (!f.shadow && (x + y === 17 || x + y === 18)) c = c.map((v) => v + (255 - v) * 0.65); lens[y * N + x] = 1; }
+    const g = k === 'o' ? 0 : (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) * 0.45 + (f.shadow ? 84 : 34);
     live[y * N + x] = rgb(c[0] | 0, c[1] | 0, c[2] | 0); dead[y * N + x] = k === 'o' ? rgb(...INK) : rgb(g * 0.92 | 0, g * 0.97 | 0, g * 1.12 | 0);
   }
   return { live, dead, lens };
@@ -2005,7 +2006,7 @@ const HERO = {
   DALLIN: { glow: [176, 180, 194], matte: true, free: [-0.44, 0.83, 0.12], fist: 'fist', body: 'std', head: -0.14, tip: -0.03, boot: [30, 30, 33], sole: [15, 15, 17], lace: [62, 62, 67], pants: [23, 23, 26], trim: [40, 40, 44], pop: [40, 40, 44] },
   JAMAY: { glow: [204, 120, 255], free: [-0.235, 0.9, 0.12], fist: 'hip', body: 'baggy', head: 0.2, tip: 0.09, boot: [74, 62, 92], sole: [232, 232, 240], lace: [190, 140, 255], pants: [228, 230, 242], trim: [168, 120, 240], pop: [168, 120, 240] },
   CIARA: { glow: [188, 240, 255], free: [-0.46, 1.6, 0.1], fist: 'wave', body: 'std', head: -0.18, tip: -0.08, boot: [58, 60, 74], sole: [240, 240, 244], lace: [130, 214, 255], pants: [52, 56, 76], trim: [108, 200, 244], pop: [108, 200, 244] },
-  BROOKE: { glow: [96, 118, 170], free: [-0.27, 0.93, 0.06], fist: 'hip', body: 'std', head: 0.14, tip: 0.05, boot: [60, 60, 70], sole: [230, 230, 236], lace: [200, 200, 210], pants: [60, 62, 74], trim: [200, 200, 210], pop: [200, 200, 210] }, // still locked: only her outline shows
+  BROOKE: { glow: [104, 226, 112], free: [-0.27, 0.93, 0.06], fist: 'hip', body: 'std', head: 0.14, tip: 0.05, boot: [60, 60, 70], sole: [230, 230, 236], lace: [200, 200, 210], pants: [60, 62, 74], trim: [200, 200, 210], pop: [200, 200, 210] }, // still blacked out: only her outline shows
   LUKE: { glow: [255, 142, 52], free: [-0.4, 1.83, 0.04], fist: 'fist', body: 'long', head: 0.1, tip: 0.06, boot: [40, 41, 50], sole: [120, 92, 62], lace: [255, 142, 52], pants: [44, 46, 58], trim: [255, 142, 52], pop: [214, 168, 80] },
 };
 
@@ -2247,7 +2248,7 @@ function showcase(ch, x, y, f, yaw, t = 0, { down = 0, white = false, sway = 0 }
   const h = HERO[ch.name], glow = h ? h.glow : [96, 118, 170], v = down ? 0 : Math.round(clamp(sway, -1, 1) * 5) / 5, n = v ? wrap(yaw / (4 * Math.PI) * FRAMES, FRAMES / 2) * 2 : wrap(yaw / (2 * Math.PI) * FRAMES, FRAMES), b = down || v || !h ? 0 : wrap(t * 2.7 / (2 * Math.PI) * BREATHS, BREATHS), d = Math.round(down * 12) / 12, key = `${ch.name} ${f.toFixed(1)} ${n} ${b} ${d} ${v}${white ? 'w' : ''}`; let a = reel.get(key);
   if (!a) {
     if (reel.size > 700) reel.clear(); turn = n / FRAMES * 2 * Math.PI; style.plaid = 1.75; style.line = 1.9; style.grain = 0; const s = (ch.size || 1) * (h ? 1 : 0.84), q = d ? fallen(h ? ch : { name: 'BEN' }, turn, s, d) : null;
-    begin(q ? q.body : { yaw: turn, s, com: 0, lean: h ? 0 : v * 0.14 }); if (h) hero(ch, b / BREATHS * 2 * Math.PI / 2.7, q ? q.pose : heroPose(ch, v)); else rider(POWER, ch, {}, 2); a = paint(f, 2, glow, !ch.unlocked); if (white) a = { ...a, px: a.px.map((c) => (c >>> 24 < 128 ? c : 0xffffffff)) }; reel.set(key, a);
+    begin(q ? q.body : { yaw: turn, s, com: 0, lean: h ? 0 : v * 0.14 }); if (h) hero(ch, b / BREATHS * 2 * Math.PI / 2.7, q ? q.pose : heroPose(ch, v)); else rider(POWER, ch, {}, 2); a = paint(f, 2, glow, !ch.unlocked || ch.shadow); if (white) a = { ...a, px: a.px.map((c) => (c >>> 24 < 128 ? c : 0xffffffff)) }; reel.set(key, a);
   }
   stage(x, y, f, t, glow, false); blit(a, x, y - 2, 2); stage(x, y, f, t, glow, true);
 }
@@ -2670,6 +2671,7 @@ function balloon({ text, f, x, y, k }) {
   if (f > 0.5) ls.forEach((l, i) => tiny(l, X + w / 2, Y + 5 + i * 8, [ink], true));
 }
 
+let shape = null; // the rider as last drawn, for outlines of light
 let still = { key: '', a: null }; // the title pose is redrawn 12 times a second, like a sprite
 function player(cam, g, o) {
   const p = g.p, k = cam.f / (p.z - cam.z), gy = cam.gy + (cam.y - hill(p.z)) * k, up = p.y - hill(p.z), X = cam.cx + (p.x - cam.x) * k;
@@ -2693,8 +2695,8 @@ function player(cam, g, o) {
   if (o.tee) { pose = riding(TPOSE); tr.lean = 0; } pose.fly = bl * clamp(p.v / 30, 0, 1) + (1 - bl) * 0.2;
   const title = bl === 0, beat = title ? Math.floor(o.t * 12) / 12 : g.t, key = title ? [o.char, beat, cam.x.toFixed(4), cam.cx, cam.gy, cam.f, fb.w, fb.h, lightKey].join() : '';
   let a = title && key === still.key ? still.a : null;
-  if (!a) a = figure(cam, ch, tr, pose, beat, { rim: mix(col(L.glow), rgb(255, 255, 255), L.night > 0.5 ? 60 : 100), side: L.sx > 0.5 ? 1 : -1, shine: 0.05 + L.night * 0.07 }, { wind: beat * (title ? 5 : 8 + p.v * 0.35), dark: !ch.unlocked, more: g.skill === 'angel' && g.on > 0 ? () => wings(pose, smooth(4.5, 4.1, g.on) * smooth(0, 0.3, g.on), g.t, clamp(p.vx / 12, -1, 1)) : null });
-  if (title) still = { key, a }; if (!a) return;
+  if (!a) a = figure(cam, ch, tr, pose, beat, { rim: mix(col(L.glow), rgb(255, 255, 255), L.night > 0.5 ? 60 : 100), side: L.sx > 0.5 ? 1 : -1, shine: 0.05 + L.night * 0.07 }, { wind: beat * (title ? 5 : 8 + p.v * 0.35), dark: !ch.unlocked || ch.shadow, more: g.skill === 'angel' && g.on > 0 ? () => wings(pose, smooth(4.5, 4.1, g.on) * smooth(0, 0.3, g.on), g.t, clamp(p.vx / 12, -1, 1)) : null });
+  if (title) still = { key, a }; shape = a; if (!a) return;
   if (bl > 0.3) shadow(X, gy, 0.62 * k / (1 + up * 0.14), 0.17 * k / (1 + up * 0.14), rgb(52, 80, 160), 170 / (1 + up * 0.3)); // where you would land
   const feet = cam.gy + (cam.y - p.y) * k, snow = bare.px.length === fb.px.length && L.snow > 0; if (L.ink > 0.02) cast(cam, p.x, p.z, 1.1, 2.1, Math.max(0, up), (u, h) => { const x = X + u * k - a.ox | 0, y = feet - h * k - a.oy | 0; return x >= 0 && x < a.W && y >= 0 && y < a.H && a.px[y * a.W + x]; }, (i, f) => { const q = mix(fb.px[i], rgb(56, 82, 178), f); fb.px[i] = q; if (snow) bare.px[i] = q; });
   if (g.blink) for (let i = 0; i < 4; i++) { // after-images between where the rider was and is now
@@ -2711,6 +2713,11 @@ const shine = (x, y, r, g, b, a) => { // adds light to a pixel
 const paint = (x, y, c, a) => { if (x >= 0 && y >= 0 && x < fb.w && y < fb.h) fb.px[y * fb.w + x] = mix(fb.px[y * fb.w + x], c, a * 256 | 0); }; // paints over, so colours still show on snow
 /** A coloured aura, strongest in a ring around the middle so the rider stays readable and it shows up on snow. */
 function aura(x, y, rx, ry, r, g, b, a) { const c = rgb(r, g, b); for (let j = Math.max(0, y - ry | 0); j < Math.min(fb.h, y + ry); j++) for (let i = Math.max(0, x - rx | 0); i < Math.min(fb.w, x + rx); i++) { const d = 1 - Math.hypot((i - x) / rx, (j - y) / ry); if (d > 0) { const k = j * fb.w + i; fb.px[k] = mix(fb.px[k], c, Math.min(1, a * Math.min(d * 2.6, 1.25 - d * 1.05)) * 256 | 0); } } }
+/** Light hugging the rider's outline, n pixels thick, brightest against the body. */
+function outline(s, n, hues, a) {
+  if (!s) return; const W = s.W + n * 2, H = s.H + n * 2, at = new Uint8Array(W * H); for (let y = 0; y < s.H; y++) for (let x = 0; x < s.W; x++) if (s.px[y * s.W + x]) at[(y + n) * W + x + n] = 1;
+  for (let d = 1; d <= n; d++) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (at[i] || !((x && at[i - 1] === d) || (x < W - 1 && at[i + 1] === d) || (y && at[i - W] === d) || (y < H - 1 && at[i + W] === d))) continue; at[i] = d + 1; const X = x + s.ox - n, Y = y + s.oy - n; if (X < 0 || Y < 0 || X >= fb.w || Y >= fb.h) continue; const k = Y * fb.w + X, f = 1 - (d - 1) / n; fb.px[k] = emit(mix(fb.px[k], hues[Math.min(hues.length - 1, d - 1)], a * (0.3 + 0.7 * f) * 256 | 0), 0.3 * a * f); }
+}
 function halo(x, y, rx, ry, r, g, b, a) { for (let j = Math.max(0, y - ry | 0); j < Math.min(fb.h, y + ry); j++) for (let i = Math.max(0, x - rx | 0); i < Math.min(fb.w, x + rx); i++) { const d = 1 - ((i - x) / rx) ** 2 - ((j - y) / ry) ** 2; if (d > 0) shine(i, j, r, g, b, a * d * d); } }
 /** Ice ferns for the edges of the screen, worked out once per screen size: which pixels, how far in the frost must be to reach them, and their colour. */
 let ferns = null;
@@ -2754,7 +2761,7 @@ function skillLight(cam, g, flash) {
   const p = g.p, W = fb.w, H = fb.h, k = cam.f / (p.z - cam.z), X = cam.cx + (p.x - cam.x) * k, Y = cam.gy + (cam.y - p.y) * k, on = g.on > 0 && g.skill;
   if (on === 'show') { const a = smooth(0, 1, g.on); aura(X, Y - 0.8 * k, 2.1 * k, 2.1 * k, 56, 150, 255, (0.36 + 0.08 * Math.sin(g.t * 9)) * a); for (let i = 0; i < 7; i++) { const q = g.t * 2.2 + i * 0.9, x = X + Math.cos(q) * 1.25 * k | 0, y = Y - (0.8 + Math.sin(q * 1.3 + i) * 0.85) * k | 0, n = 2 + (Math.sin(g.t * 14 + i * 2) > 0 ? 2 : 0); for (let d = -n; d <= n; d++) { const c = Math.abs(d) < 2 ? rgb(236, 250, 255) : i % 2 ? rgb(40, 120, 236) : rgb(96, 190, 255); paint(x + d, y, c, a); paint(x, y + d, c, a); } } }
   if (on === 'angel') { const a = smooth(0, 0.5, g.on); aura(X, Y - 1.2 * k, 3 * k, 2.2 * k, 90, 180, 255, 0.2 * a); halo(X, Y - 1.4 * k, 2.3 * k, 1.1 * k, 60, 100, 140, 0.55 * a); slipstream(cam, g, a * smooth(4.4, 3.9, g.on)); }
-  if (on === 'hug') { const a = smooth(0, 0.8, g.on); aura(X, Y - 0.8 * k, 2.2 * k, 2 * k, 70, 190, 84, (0.26 + 0.05 * Math.sin(g.t * 6)) * a); for (let i = 0; i < 9; i++) { const q = g.t * 1.7 + i * 0.7, x = X + Math.cos(q) * (1.1 + 0.2 * Math.sin(i)) * k | 0, y = Y - (0.85 + Math.sin(q * 1.4 + i) * 0.8) * k | 0, c = i % 3 ? rgb(120, 196, 96) : rgb(206, 240, 150), s = Math.cos(q * 3) > 0 ? 1 : -1; for (let d = -2; d <= 2; d++) { paint(x + d, y + d * s, c, a); if (Math.abs(d) < 2) paint(x + d, y + d * s + 1, c, a * 0.8); } } } // leaves circling her
+  if (on === 'hug') { const a = smooth(0, 0.25, g.on); aura(X, Y - 0.8 * k, 2.2 * k, 2 * k, 44, 204, 70, (0.5 + 0.08 * Math.sin(g.t * 6)) * a); outline(shape, 4 + Math.round(Math.sin(g.t * 9)), [rgb(226, 255, 190), rgb(120, 246, 110), rgb(52, 214, 78)], a); for (let i = 0; i < 9; i++) { const q = g.t * 1.7 + i * 0.7, x = X + Math.cos(q) * (1.1 + 0.2 * Math.sin(i)) * k | 0, y = Y - (0.85 + Math.sin(q * 1.4 + i) * 0.8) * k | 0, c = i % 3 ? rgb(120, 196, 96) : rgb(206, 240, 150), s = Math.cos(q * 3) > 0 ? 1 : -1; for (let d = -2; d <= 2; d++) { paint(x + d, y + d * s, c, a); if (Math.abs(d) < 2) paint(x + d, y + d * s + 1, c, a * 0.8); } } } // leaves circling her
   if (g.frost > 0) frostEdges(g.frost * (0.96 + 0.04 * Math.sin(g.t * 2)));
   if (g.skill === 'kami') {
     const a = clamp((p.v * MPH - 102) / 98, 0, 1); if (on) aura(X, Y - 0.6 * k, (1.3 + a) * k, (1.3 + a) * k, 255, 76, 16, 0.26 + a * 0.12 + 0.06 * Math.sin(g.t * 31));
