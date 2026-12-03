@@ -666,7 +666,7 @@ function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
     goofy: !!who.goofy, voice: who.voice || 1, oof: who.oof || 'grunt',
     r: rng(seed), tr: rng(seed ^ 0x5bd1e995), lanes: [], grow: 0, t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, peak: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, flew: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
-    gap: 34, score: 0, far: 0, clean: 0, frost: 0, tricks: 0, trickPts: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
+    gap: 34, score: 0, far: 0, clean: 0, frost: 0, skiers: 0, chatty: 0, tricks: 0, trickPts: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
   };
   spawn(g);
   return g;
@@ -692,7 +692,7 @@ function spawn(g) {
     } else if (type === 'log') { const x = spot(4.6); if (x !== null) g.objs.push({ type, x, z, r: 2.3, h: 0.62 }); }
     else if (type === 'skier') {
       const n = 1 + (r() < lv * 0.22 ? 1 : 0) + (r() < lv * 0.13 ? 1 : 0) + (r() < (lv - 3) * 0.15 ? 1 : 0), fast = 1 + Math.min(hard, 7) * 0.22;
-      for (let i = 0; i < n; i++) { const x = spot(3); if (x !== null) g.objs.push({ type, x, x0: x, z: z + i * 5, r: 0.55, h: 1.6, kit: (r() * 4) | 0, v: r() < 0.2 / fast ? 0 : (5 + r() * 5) * fast, ph: r() * 6, amp: 1.2 + r() * 2.2, mood: r() * 1.5, say: r() < 0.75 ? LINES[(r() * LINES.length) | 0] : '' }); }
+      for (let i = 0; i < n; i++) { const x = spot(3); if (x !== null) g.objs.push({ type, x, x0: x, z: z + i * 5, r: 0.55, h: 1.6, kit: (r() * 4) | 0, v: r() < 0.2 / fast ? 0 : (5 + r() * 5) * fast, ph: r() * 6, amp: 1.2 + r() * 2.2, mood: r() * 1.5, say: LINES[(r() * LINES.length) | 0], quiet: !talker(g) }); }
     } else if (type === 'moose') { for (let i = r() < (hard - 1) * 0.2 ? 2 : 1; i > 0; i--) { const s = r() < 0.5 ? -1 : 1; g.objs.push({ type, x: c + s * (w - 1), z: z + i * 3, r: 1.15, h: 2, v: -s * (1.3 + r() * 1.6) * (1 + Math.min(hard, 6) * 0.15), ph: r() * 4 }); } }
     else if (type === 'fence') {
       const s = r() < 0.5 ? -1 : 1, fw = 4.6 + r() * 2.5, x = lane + s * (fw / 2 + 3.4);
@@ -731,6 +731,8 @@ function hasRoom(g, x, z, clear) {
 }
 const tree = (g, x, z) => ({ type: 'tree', x, z, r: 0.5, h: 5, k: (g.tr() * 4) | 0, s: 5.6 + g.tr() * 3.6, flip: g.tr() < 0.5 });
 
+/** One skier in every five, picked at random, has things to say. The rest never show any text. */
+function talker(g) { if (g.skiers % 5 === 0) g.chatty = (Math.random() * 5) | 0; return g.skiers++ % 5 === g.chatty; }
 function say(g, text, big = 0, pts = 0) { g.msgs.unshift({ text, big, pts, t: 0 }); if (g.msgs.length > 3) g.msgs.pop(); }
 function burst(g, x, y, z, n, sp, up = 2, c = 0) {
   for (let i = 0; i < n && g.parts.length < 260; i++) g.parts.push({ x, y, z, vx: (Math.random() - 0.5) * sp, vy: Math.random() * up + 0.6, vz: g.p.v * 0.75 + (Math.random() - 0.5) * sp, r: 0.08 + Math.random() * 0.2, c, t: 0, life: 0.4 + Math.random() * 0.5 });
@@ -1898,7 +1900,7 @@ function scene(cam, g, o) {
     else if (q.type === 'skier') {
       const near = q.z - p.z < 16 && q.z > p.z - 3, down = q.down !== undefined, fr = down ? 3 : q.back ? 4 : near || q.aim ? 2 : Math.cos(q.ph) > 0 ? 1 : 0, sc = k / 80;
       shadow(x, y, (down ? 1.1 : 0.7) * k, 0.22 * k, shade, 140, clipY); sprite(SPR.skiers[q.kit][fr], x, y - (down ? Math.abs(Math.sin(q.down * 9)) * Math.max(0, 0.5 - q.down) * k : 0), sc, sc, { ...op, flip: (q.vx ?? Math.cos(q.ph)) <= 0 });
-      if (q.say && q.z - p.z < (down ? 42 : 34) && q.z > p.z + 2) talk.push([q.say, x, y - (down ? 1.3 : 2.1) * k - 8, down ? GOLD : WHITE]);
+      if (q.say && !q.quiet && q.z - p.z < (down ? 42 : 34) && q.z > p.z + 2) talk.push([q.say, x, y - (down ? 1.3 : 2.1) * k - 8, down ? GOLD : WHITE]);
     }
   }
   lines = talk;
