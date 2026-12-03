@@ -3355,6 +3355,12 @@ bindInput(cv, {
 document.addEventListener('visibilitychange', () => suspend(document.hidden));
 addEventListener('resize', resize);
 
+/** The name in the browser tab: a gap slides through the letters to the right, slides back, then rests. Browsers squeeze ordinary double spaces, so the gap is a no-break space. */
+const NAME = 'BEN BOMBS', GAPS = [1, 2, 3, 5, 6, 7, 8], SWEEP = [...GAPS, ...GAPS.slice(0, -1).reverse()], REST = 8;
+function tabName(n) { const at = SWEEP[n % (SWEEP.length + REST)]; return at ? NAME.slice(0, at) + '\u00a0' + NAME.slice(at) : NAME; }
+let tabStep = 0;
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { const t = tabName(tabStep++); if (document.title !== t) document.title = t; }, 400);
+
 let last = 0, acc = 0, slow = 0, work = 0; // slow: recent time between frames, work: time spent drawing, in ms
 function loop(now) {
   requestAnimationFrame(loop);
@@ -3366,7 +3372,7 @@ function loop(now) {
 }
 function boot() {
   const b0 = performance.now(); resize(); buildSprites(); buildVista(); buildSummit(); if (DEBUG) window.bootMs = performance.now() - b0; cv.focus(); refresh();
-  if (DEBUG) window.bb = { showcase, clips, portrait, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, TREE_FACTS, factLines, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, beats, SKILLS, sha256, stretch, fx, hold: false };
+  if (DEBUG) window.bb = { tabName, showcase, clips, portrait, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, TREE_FACTS, factLines, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, beats, SKILLS, sha256, stretch, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase });
