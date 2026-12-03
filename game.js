@@ -91,20 +91,21 @@ function soft(cx, cy, rx, ry, c, f, clipY = fb.h) {
  * Draw a sprite with its anchor at (x, y). fog is 0..256, ghost draws at half
  * opacity, clipY hides rows behind a crest in the terrain.
  */
-function sprite(s, x, y, sx, sy, { fog = 0, fogc = 0, clipY = fb.h, flip = false, ghost = false } = {}) {
+function sprite(s, x, y, sx, sy, { fog = 0, fogc = 0, clipY = fb.h, flip = false, ghost = false, shift = 0, bend = 0 } = {}) { // shift moves it sideways; bend curves it over, most at the top
   while (s.half && sx < 0.6) { s = s.half; sx *= 2; sy *= 2; }
   const w = s.w * sx, h = s.h * sy;
   if (w < 0.7 || h < 0.7) return;
   const left = x - (flip ? s.w - s.ax : s.ax) * sx, top = y - s.ay * sy;
-  const x0 = Math.max(0, Math.round(left)), x1 = Math.min(fb.w, Math.round(left + w));
+  const most = shift + bend, x0 = Math.max(0, Math.round(left + Math.min(shift, most))), x1 = Math.min(fb.w, Math.round(left + w + Math.max(shift, most)));
   const y0 = Math.max(0, Math.round(top)), y1 = Math.min(fb.h, clipY, Math.round(top + h));
   if (x1 <= x0 || y1 <= y0) return;
   const ix = 1 / sx, iy = 1 / sy, src = s.px, dst = fb.px, sw = s.w, sh = s.h;
   for (let j = y0; j < y1; j++) {
     const v = clamp(((j + 0.5 - top) * iy) | 0, 0, sh - 1) * sw;
-    let k = j * fb.w + x0;
-    for (let i = x0; i < x1; i++, k++) {
-      const u = clamp(((i + 0.5 - left) * ix) | 0, 0, sw - 1);
+    const L = shift || bend ? left + shift + bend * Math.max(0, (y - j) / (y - top)) ** 1.7 : left, a = shift || bend ? Math.max(0, Math.round(L)) : x0, b = shift || bend ? Math.min(fb.w, Math.round(L + w)) : x1;
+    let k = j * fb.w + a;
+    for (let i = a; i < b; i++, k++) {
+      const u = clamp(((i + 0.5 - L) * ix) | 0, 0, sw - 1);
       let c = src[v + (flip ? sw - 1 - u : u)];
       if (!c) continue;
       if (fog) c = mix(c, fogc, fog);
@@ -417,6 +418,8 @@ function fx(name, k = 1, delay = 0) {
     case 'blink': osc('square', 420, t, 0.12, 0.1, sfx, { to: 2400 }); osc('triangle', 2600, t + 0.07, 0.22, 0.16, sfx, { to: 900 }); hit(t, 0.2, 0.22, 'bandpass', 1500, sfx, 7000); break;
     case 'angel': seq(['E5', 'G5', 'B5', 'D6', 'G6', 'B6'], 0.08, 'triangle', 0.16); hit(t, 0.9, 0.22, 'bandpass', 600, sfx, 2600); break;
     case 'kami': osc('sawtooth', 70, t, 0.9, 0.3, sfx, { to: 420, lp: 1800 }); osc('square', 52, t, 0.9, 0.14, sfx, { to: 210, lp: 900 }); hit(t, 0.9, 0.3, 'lowpass', 400, sfx, 3000); break;
+    case 'hug': seq(['D5', 'F#5', 'A5', 'D6', 'B5', 'D6'], 0.07, 'triangle', 0.17); hit(t, 0.8, 0.2, 'bandpass', 2400, sfx, 5200); break; // a rustle and a bit of birdsong
+    case 'hugged': hit(t, 0.22, 0.34, 'bandpass', 2000, sfx, 4800); osc('triangle', 520 * 2 ** (k / 12), t + 0.02, 0.12, 0.13, sfx, { to: 780 * 2 ** (k / 12) }); break;
     case 'wobble': for (let i = 0; i < 9; i++) { osc('square', i % 2 ? 210 : 150, t + i * 0.12, 0.09, 0.14, sfx); hit(t + i * 0.12, 0.06, 0.25, 'bandpass', 900, sfx); } break;
     case 'key': osc('square', 980, t, 0.03, 0.05, sfx); break;
     case 'record': seq(['G4', 'B4', 'D5', 'G5', 'D5', 'G5'], 0.09); break;
@@ -449,7 +452,7 @@ const MPH = 2.6; // speedometer scale
 /** Rider stats run 1 to 10, and 5 is the standard rider. */
 const STAT = { top: (n) => (90 + n * 2) / MPH, trick: (n) => 0.75 + n * 0.05, turn: (n) => 0.75 + n * 0.05, jump: (n) => 0.8 + n * 0.04 };
 /** on: seconds a skill lasts. cd: cooldown after each use. fill: seconds of riding at 100 MPH from empty to full (tricks add more). cost: share of the charge one use takes. */
-const SKILLS = { show: { on: 10, cd: 4, fill: 36, cost: 1 }, wave: { on: 0, cd: 4, fill: 32, cost: 1 }, blink: { on: 0, cd: 1.5, fill: 24, cost: 1 / 3 }, angel: { on: 4.5, cd: 4, fill: 32, cost: 1 }, kami: { on: 10, cd: 4, fill: 32, cost: 1 } };
+const SKILLS = { show: { on: 10, cd: 4, fill: 36, cost: 1 }, wave: { on: 0, cd: 4, fill: 32, cost: 1 }, blink: { on: 0, cd: 1.5, fill: 24, cost: 1 / 3 }, angel: { on: 4.5, cd: 4, fill: 32, cost: 1 }, kami: { on: 10, cd: 4, fill: 32, cost: 1 }, hug: { on: 10, cd: 4, fill: 34, cost: 1 } };
 const canUse = (g) => !g.on && !g.cd && g.charge >= SKILLS[g.skill].cost - 1e-6;
 /** Riding fills the charge slowly, landed tricks and air in chunks. Nothing charges while a skill is running or cooling down, except Jamay's, which holds several uses. */
 function charge(g, n) {
@@ -457,20 +460,29 @@ function charge(g, n) {
   const had = Math.floor(g.charge / def.cost + 1e-6); g.charge = Math.min(1, g.charge + n); if (Math.floor(g.charge / def.cost + 1e-6) > had) fx('ready');
 }
 const LIMIT = 200 / MPH; // KAMIKAZE: 100 to 200 MPH takes 9 of its 10 s of holding forward, each MPH slower to gain than the last
-const PUSH = (from) => (LIMIT - from) * (Math.exp(2) - 1) / 2 / 9, BLINK = 6.5, WAVE = 95;
+const PUSH = (from) => (LIMIT - from) * (Math.exp(2) - 1) / 2 / 9, BLINK = 6.5, WAVE = 95, HUG = 15;
 const LINES = ['PIZZA!', 'MY BAD!', 'FRENCH FRIES!', 'HOW DO I STOP?', 'IS THIS GREEN?', 'ON YOUR LEFT! NO, RIGHT!', 'WHOOOA!', 'WHERE IS THE LODGE?', 'MY LEGS ARE BROCCOLI', 'I PAID 280 BUCKS FOR THIS', 'ARE THESE SKIS ON WRONG?',
   'I SAW THIS ON YOUTUBE', 'LESSONS ARE FOR COWARDS', 'IS SNOW ALWAYS THIS COLD?', 'DO MOOSE BITE?', 'BRAKES? WHAT BRAKES?', 'HOLD MY COCOA', 'WHICH WAY IS DOWN?', 'IS THAT CLOUD GETTING CLOSER?', 'I CAN TOTALLY DO A FLIP', 'WHO PUT A HILL HERE?', 'I THINK I AM A NATURAL', 'ARE WE IN FRANCE?', 'MOM, FILM THIS!'];
 const CRASHED = ['WHO PUT THAT THERE?', 'I MEANT TO DO THAT', 'THE TREE STARTED IT', 'DID ANYONE SEE THAT?', 'TELL MY SKIS I LOVE THEM', 'FIVE MORE MINUTES', 'IS MY HOT DOG OK?', 'SNOW TASTES LIKE SNOW', 'I LIVE HERE NOW', 'CAN I GET A REFUND?', '10 OUT OF 10 LANDING', 'WRONG PEDAL', 'I FOUND THE LODGE'];
 const CRASH_INTO = { tree: ['SORRY, SIR', 'NICE TREE', 'TREE 1, ME 0'], log: ['FLOOR IS LOG', 'THAT LOG CAME FAST'], fence: ['CAUGHT A BIG ONE', 'AM I A FISH NOW?'], moose: ['NICE HORSE', 'BIG DOG!'], wave: ['WAS THAT THUNDER?', 'MY EYEBROWS!', 'DO THAT AGAIN!'], skier: ['KEVIN?!', 'OH HI, STEVE', 'WE SHOULD EXCHANGE INFO'] };
 const BACKWARDS = ['WHY IS IT GOING AWAY?', 'I CAN SEE MY CAR!', 'AM I WINNING?'], STOPPED = ['SELFIE TIME', 'IS THIS THE LINE?', 'JUST RESTING', 'ANYONE GOT WIFI?'];
 const ALL_LINES = ['OOF!', ...LINES, ...CRASHED, ...Object.values(CRASH_INTO).flat(), ...BACKWARDS, ...STOPPED];
+/** Lindsay's. The trees on the slope are spruces. Keep these true. */
+const TREE_FACTS = ['SPRUCE CONES HANG DOWN. FIR CONES STAND UP!', 'SPRUCE NEEDLES ARE SQUARE. ROLL ONE AND SEE!', 'CONIFERS ARE OLDER THAN THE DINOSAURS', 'ONE SPRUCE IN SWEDEN HAS ROOTS OVER 9,500 YEARS OLD', 'DROOPY BRANCHES LET THE SNOW SLIDE RIGHT OFF', 'SAILORS DRANK SPRUCE BEER TO FIGHT SCURVY',
+  'LOTS OF GUITARS HAVE SPRUCE TOPS', 'NEEDLES WEAR A COAT OF WAX TO SAVE WATER', 'EVERGREENS DO DROP NEEDLES. JUST NOT ALL AT ONCE', 'A SPRUCE NEEDLE CAN LAST FOR YEARS', 'CONES OPEN WHEN IT IS DRY AND CLOSE WHEN IT IS WET', 'CONIFER MEANS CONE BEARER', 'THE TALLEST TREE ON EARTH IS A CONIFER: A COAST REDWOOD',
+  'CONIFERS HAVE NO FLOWERS. THE WIND CARRIES THEIR POLLEN', 'PEOPLE USED TO CHEW SPRUCE GUM', 'SPRUCE ROOTS ARE SHALLOW BUT SPREAD WIDE', "THE WRIGHT BROTHERS' PLANE WAS MOSTLY SPRUCE", 'RED SQUIRRELS STASH SPRUCE CONES FOR WINTER', 'STICKY RESIN IS LIKE A BANDAGE FOR TREES', "BLUE SPRUCE IS COLORADO'S STATE TREE", 'SNOW AROUND A TRUNK CAN HIDE A DEEP HOLE. CAREFUL!'];
+const SORRY = ['SORRY, BUDDY!', 'SORRY, TREE!', 'ARE YOU OK, TREE?'], HELLO = ['HI, FRIENDS!', 'EXCUSE ME, TREES!', 'LOOKING GREEN!'];
+let deck = []; // every fact comes round once before any repeats
+const fact = () => { if (!deck.length) { deck = [...TREE_FACTS]; for (let i = deck.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [deck[i], deck[j]] = [deck[j], deck[i]]; } } return deck.pop(); };
+/** Puts words in the rider's own speech bubble. */
+const speak = (g, text) => { g.words = { text, t: 0, life: 1.6 + text.length * 0.065 }; };
 const any = (a) => a[(Math.random() * a.length) | 0];
 
 function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
   const st = (k) => STAT[k](who.stats?.[k] ?? 5);
   const g = {
     skill: who.skill?.id || '', on: 0, cd: 0, charge: 0, wob: 0, wobT: 0, wave: null, blink: null, slide: 0, trick: st('trick'), turn: st('turn'), jump: st('jump'),
-    goofy: !!who.goofy, voice: who.voice || 1, oof: who.oof || 'grunt',
+    facts: !!who.facts, factIn: 15, words: null, hugs: 0, calm: 0, goofy: !!who.goofy, voice: who.voice || 1, oof: who.oof || 'grunt',
     r: rng(seed), tr: rng(seed ^ 0x5bd1e995), lanes: [], grow: 0, t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, peak: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, flew: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
     gap: 34, score: 0, far: 0, clean: 0, frost: 0, skiers: 0, chatty: 0, tricks: 0, trickPts: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
@@ -658,6 +670,7 @@ function useSkill(g, launch) {
   } else if (g.skill === 'wave') { g.wave = { t: 0, x: p.x, z: p.z }; g.shake = 1; g.gap = Math.min(120, g.gap + 30); say(g, 'SHOCKWAVE!', 1); }
   else if (g.skill === 'show') say(g, 'SHOWTIME!', 1);
   else if (g.skill === 'kami') say(g, 'KAMIKAZE!', 2);
+  else if (g.skill === 'hug') { g.hugs = 0; say(g, 'TREE HUGGER!', 1); speak(g, any(HELLO)); }
   else if (g.skill === 'angel') { if (!p.air) launch(9, 'launch'); p.flew = true; say(g, 'SNOW ANGEL!', 1); }
 }
 function skills(g, dt) {
@@ -665,9 +678,9 @@ function skills(g, dt) {
   g.frost = clamp(g.frost + dt * (using(g, 'angel') ? 1.5 : -1.2), 0, 1); // ice on the edges of the screen creeps in and melts away
   if (g.on > 0) {
     g.on = Math.max(0, g.on - dt); if (g.skill === 'angel' && !p.air) g.on = 0;
-    if (!g.on) g.cd = def.cd;
-    if (Math.random() < dt * 70) burst(g, p.x + (g.skill === 'angel' ? (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 0.7) : (Math.random() - 0.5) * 0.8), p.y + (g.skill === 'angel' ? 1 + Math.random() * 1.2 : 0.1), p.z - 0.3, 1, 2, g.skill === 'kami' ? 2.5 : 1.5, { show: any(ICE), angel: any(ICE.slice(0, 3)), kami: any(FLAME) }[g.skill]);
-    if (g.skill === 'angel' && g.parts.length) { const q = g.parts[g.parts.length - 1]; if (!q.t) q.r = Math.min(q.r, 0.05 + Math.random() * 0.05); } // fine frost, not clouds
+    if (!g.on) { g.cd = def.cd; if (g.skill === 'hug') g.calm = 0.7; } // the trees nearest her still finish moving
+    if (Math.random() < dt * 70) burst(g, p.x + (g.skill === 'angel' ? (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 0.7) : (Math.random() - 0.5) * 0.8), p.y + (g.skill === 'angel' ? 1 + Math.random() * 1.2 : 0.1), p.z - 0.3, 1, 2, g.skill === 'kami' ? 2.5 : 1.5, { show: any(ICE), angel: any(ICE.slice(0, 3)), kami: any(FLAME), hug: any(LEAF) }[g.skill]);
+    if ((g.skill === 'angel' || g.skill === 'hug') && g.parts.length) { const q = g.parts[g.parts.length - 1]; if (!q.t) q.r = Math.min(q.r, (g.skill === 'hug' ? 0.025 : 0.05) + Math.random() * (g.skill === 'hug' ? 0.025 : 0.05)); } // fine frost or needles, not clouds
   } else g.cd = Math.max(0, g.cd - dt);
   if (p.wipe <= 0) charge(g, dt * Math.min(1.1, p.v * MPH / 100) / def.fill);
   g.slide *= Math.exp(-6 * dt);
@@ -688,7 +701,20 @@ function skills(g, dt) {
     else { o.gone = true; burst(g, o.x, hill(o.z) + 1, o.z, 7, 7, 7); if (o.type !== 'fence') burst(g, o.x, hill(o.z) + 1, o.z, 5, 7, 6, o.type === 'log' ? rgb(130, 88, 54) : rgb(48, 104, 66)); }
   }
 }
-const ICE = [rgb(226, 246, 255), rgb(160, 220, 255), rgb(96, 182, 255), rgb(52, 136, 240), rgb(34, 92, 206)], FLAME = [rgb(255, 70, 20), rgb(255, 130, 24), rgb(255, 206, 70)];
+const ICE = [rgb(226, 246, 255), rgb(160, 220, 255), rgb(96, 182, 255), rgb(52, 136, 240), rgb(34, 92, 206)], LEAF = [rgb(46, 110, 62), rgb(96, 168, 84), rgb(170, 214, 120)], FLAME = [rgb(255, 70, 20), rgb(255, 130, 24), rgb(255, 206, 70)];
+
+const hugging = (g) => g.skill === 'hug' && (g.on > 0 || g.calm > 0);
+/** Trees near Lindsay shuffle aside and bend over, then spring back once she is past. q.lean is how far, in metres, and the trunk moves 0.45 of it. */
+function makeWay(g, o, dt) {
+  const p = g.p, d = o.z - p.z, near = hugging(g) && p.wipe <= 0 && d > -2.5 && d < 3 + p.v * 0.5; if (!near && !o.lean) return;
+  if (!o.side) o.side = Math.sign(o.x - p.x) || 1; const want = near ? o.side * clamp(2.6 - o.side * (o.x - p.x), 0, 4) : 0;
+  o.lv = (o.lv || 0) + ((want - (o.lean || 0)) * 110 - (o.lv || 0) * (near ? 17 : 6)) * dt; o.lean = (o.lean || 0) + o.lv * dt; if (!near && Math.abs(o.lean) + Math.abs(o.lv) < 0.02) { o.lean = o.lv = 0; o.side = 0; }
+}
+/** Every half minute or so, in a quiet moment, Lindsay shares something about trees. */
+function chat(g, dt) {
+  const p = g.p, w = g.words; g.calm = Math.max(0, g.calm - dt); if (w && (w.t += dt) > w.life) g.words = null; if (!g.facts) return;
+  g.factIn -= dt; if (g.factIn < 0 && !g.words && !p.air && p.wipe <= 0 && p.safe <= 0 && g.gap > 22 && !g.on && !g.msgs.length) { speak(g, fact()); g.factIn = 26 + Math.random() * 8; }
+}
 
 function tick(g, dt) {
   const p = g.p; g.t += dt;
@@ -754,16 +780,23 @@ function tick(g, dt) {
     if (Math.random() < dt * (8 + Math.abs(p.vx) * 8)) burst(g, p.x - Math.sign(p.vx) * 0.2, p.y, p.z - 0.4, 1, 3 + Math.abs(p.vx) * 0.3, 1 + Math.abs(p.vx) * 0.16);
   } else { const i = Math.floor(p.z * 5); for (let k = g.lastT ?? i; k <= i; k++) g.trail[k & 2047] = NaN; g.lastT = i + 1; }
 
+  chat(g, dt);
   for (const o of g.objs) {
     if (o.type === 'skier') skiing(g, o, dt);
+    if (g.skill === 'hug' && o.type === 'tree') makeWay(g, o, dt);
     if (o.type === 'moose') { o.x += o.v * dt; o.ph += dt * Math.abs(o.v) * 2.2; if (!o.bolt && (o.x - mid(o.z)) * Math.sign(o.v) > halfW(o.z) - 1) o.v *= -1; if (!o.snd && o.z - p.z < 55) { o.snd = 1; fx('moose'); } }
     if (o.type === 'jump' || o.done || o.z > p.z) continue;
     o.done = true; // the rider has just crossed this obstacle's line
     if (p.z - o.z > 3) continue;
     const dx = Math.abs(p.x - o.x) - o.r - 0.22, over = p.y - hill(o.z);
+    if (o.type === 'tree' && hugging(g) && p.wipe <= 0) { // nothing to hit: it has already moved
+      if (dx < 0.85 && over < o.h) { g.score += HUG; say(g, 'TREE HUG' + (++g.hugs > 1 ? ' X' + g.hugs : ''), 0, HUG); fx('hugged', Math.min(g.hugs, 12)); for (let i = 0; i < 4; i++) burst(g, o.x + o.side * 0.8, hill(o.z) + 0.8 + i * 0.9, o.z + 1, 4, 4, 3, i % 2 ? any(LEAF) : 0); for (const q of g.parts) if (!q.t && q.c) q.r = Math.min(q.r, 0.07); }
+      continue;
+    }
     if (dx < 0 && over < o.h) { const hit = wipeout(g, { tree: 'HUGGED A TREE', log: 'TRIPPED ON A LOG', skier: 'YARD SALE', moose: 'MOOSED', fence: 'CAUGHT IN THE NET' }[o.type]);
       if (hit && o.type === 'skier') { bonk(g, o, 'skier'); o.v = Math.min(o.v, 6); fx('oof', 1, 0.28); }
       if (hit && o.type === 'moose') fx('bellow', 1);
+      if (hit && o.type === 'tree' && g.facts) speak(g, any(SORRY));
     }
     else if (dx < 0 && o.type !== 'tree') { const s = { log: 20, skier: 60, moose: 80, fence: 30 }[o.type]; g.score += s; say(g, { log: 'LOG HOP', skier: 'SKIER HOP', moose: 'MOOSE HOP', fence: 'FENCE HOP' }[o.type], 0, s); fx('close'); }
     else if (dx >= 0 && dx < 0.85 && p.wipe <= 0 && p.safe <= 0 && (o.type !== 'fence') && over < o.h) { g.score += 10; say(g, 'CLOSE CALL', 0, 10); fx('close'); }
@@ -782,7 +815,7 @@ function tick(g, dt) {
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, SKILLS, canUse, LIMIT, ALL_LINES, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, tick, total };
 })();
 const m8 = (() => {
 const { fb, rgb, mix, emit, clamp, lerp, smooth, noiseTex, rng } = m3;
@@ -1130,9 +1163,9 @@ const TINY = Object.fromEntries(Object.entries({
   ')': '#. .# .# .# #.',
 }).map(([c, g]) => [c, g.split(' ')]));
 const tinyW = (s) => [...s].reduce((n, c) => n + (TINY[c]?.[0].length ?? 2) + 1, -1);
-function tiny(s, x, y, [c] = WHITE) { // centred on x
+function tiny(s, x, y, [c] = WHITE, plain = false) { // centred on x; plain leaves out the dark edge
   x = Math.round(x - tinyW(s) / 2); y = Math.round(y);
-  for (const pass of [0, 1]) { let X = x; for (const ch of s) { const g = TINY[ch]; if (g) g.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === '#') { if (pass) rect(X + i, y + j, 1, 1, c); else rect(X + i - 1, y + j - 1, 3, 3, INK); } }); X += (g?.[0].length ?? 2) + 1; } }
+  for (const pass of plain ? [1] : [0, 1]) { let X = x; for (const ch of s) { const g = TINY[ch]; if (g) g.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === '#') { if (pass) rect(X + i, y + j, 1, 1, c); else rect(X + i - 1, y + j - 1, 3, 3, INK); } }); X += (g?.[0].length ?? 2) + 1; } }
 }
 /** Sporty lettering that leans forward and climbs to the right, ending at x. kx and ky stretch it; rise is how steeply it climbs. */
 function jaunty(s, x, y, c = WHITE, { kx = 1, ky = 1, rise = 0.1 } = {}) {
@@ -1600,7 +1633,8 @@ const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', chinStrap: tru
   { name: 'LUKE', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1, skin: LUKE, size: 0.985, bulk: 1.03, long: true, straightSleeves: 0.098, softHood: true, hood: 1.1,
     stats: { top: 5, trick: 6, turn: 7, jump: 7 }, skill: { id: 'kami', name: 'KAMIKAZE', text: 'WHEEEE!' } },
   { name: 'LINDSAY', unlocked: false, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.97, size: 0.955, bulk: 0.95, shoulders: 0.89, straightSleeves: 0.094, ponytail: { len: 0.8, out: 0.02, loose: true, sweep: 1 }, hood: 1.1,
-    skin: { helmet: solid(40, 40, 46), mask: solid(20, 20, 24, 0.1) } },
+    skin: { helmet: solid(40, 40, 46), mask: solid(20, 20, 24, 0.1) }, facts: true,
+    stats: { top: 6, trick: 4, turn: 8, jump: 7 }, skill: { id: 'hug', name: 'TREE HUGGER', text: 'FOR 10 SECONDS TREES BEND OUT OF HER WAY, AND EVERY ONE SHE BRUSHES PAST IS WORTH 15 POINTS.' } },
   ...['mohawk', 'cowboy', 'bunny', 'horns', 'afro', 'cap'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [0.92, 1.08, 0.94, 1.16, 1, 1.05][i] }))];
 
 /** Two-bone IK: elbow/knee position bending toward pole. */
@@ -2492,7 +2526,7 @@ function ground(cam, g) {
   if (L.ink > 0.02) { // shadows lie along the ground, away from the sun and toward the camera
     for (const q of g.objs) {
       const dz = q.z - cam.z; if (dz < 1 || dz > (ease.on ? 45 : 120) * L.view || q.type === 'jump') continue;
-      if (q.type === 'tree') { let s = SPR.trees[q.k], sc = q.s / s.h; const want = cam.f / dz * q.s; while (s.half && s.h > want * 1.6) s = s.half; sc = q.s / s.h; const fl = q.flip ? -1 : 1; cast(cam, q.x, q.z, q.s * 0.31, q.s * 0.98, 0, (a, h) => { const X = s.ax + a * fl / sc | 0, Y = s.ay - h / sc | 0; return X >= 0 && X < s.w && Y >= 0 && Y < s.h && s.px[Y * s.w + X]; }); }
+      if (q.type === 'tree') { let s = SPR.trees[q.k], sc = q.s / s.h; const want = cam.f / dz * q.s; while (s.half && s.h > want * 1.6) s = s.half; sc = q.s / s.h; const fl = q.flip ? -1 : 1; cast(cam, q.x + (q.lean || 0) * 0.45, q.z, q.s * 0.31, q.s * 0.98, 0, (a, h) => { const X = s.ax + a * fl / sc | 0, Y = s.ay - h / sc | 0; return X >= 0 && X < s.w && Y >= 0 && Y < s.h && s.px[Y * s.w + X]; }); }
       else if (q.type === 'moose') { const s = SPR.moose[Math.floor(q.ph) & 3], fl = q.v < 0 ? -1 : 1; cast(cam, q.x, q.z, 1.5, 2.45, 0, (a, h) => { const X = s.ax + a * fl * 80 | 0, Y = s.ay - h * 80 | 0; return X >= 0 && X < s.w && Y >= 0 && s.px[Y * s.w + X]; }); }
       else if (q.type === 'fence') { const s = SPR.fence; cast(cam, q.x, q.z, q.w / 2, 1.3, 0, (a, h) => { const X = (a / q.w + 0.5) * s.w | 0, Y = (1 - h / 1.3) * s.h | 0; return X >= 0 && X < s.w && Y >= 0 && s.px[Y * s.w + X]; }); }
       else if (q.type === 'skier' && q.down === undefined) cast(cam, q.x, q.z, 0.4, 1.6, 0, (a, h) => Math.abs(a) < (h > 1.3 ? 0.13 : h > 0.75 ? 0.26 : 0.2));
@@ -2598,9 +2632,9 @@ function scene(cam, g, o) {
     if (Math.abs(x - fb.w / 2) > fb.w / 2 + k * 5) continue;
     const op = { fog, fogc: FOG, clipY };
     if (q.type === 'tree') {
-      const s = SPR.trees[q.k], sc = q.s * k / s.h;
-      if (dz < 70) shadow(x, y, q.s * 0.17 * k, q.s * 0.035 * k, shade, 120 * (1 - fog / 256), clipY);
-      sprite(s, x, y + sc * 2, sc, sc, { ...op, flip: q.flip, ghost: q.z < p.z + 0.2 && Math.abs(q.x - p.x) < q.s * 0.28 + 1 });
+      const s = SPR.trees[q.k], sc = q.s * k / s.h, way = (q.lean || 0) * k;
+      if (dz < 70) shadow(x + way * 0.45, y, q.s * 0.17 * k, q.s * 0.035 * k, shade, 120 * (1 - fog / 256), clipY);
+      sprite(s, x, y + sc * 2, sc, sc, { ...op, flip: q.flip, shift: way * 0.45, bend: way, ghost: q.z < p.z + 0.2 && Math.abs(q.x - p.x) < q.s * 0.28 + 1 });
       if (L.storm > 0.2 && dz > 9 && dz < 42) torn.push([x, y, q.s * k, k, Math.abs(q.z * 0.37 + q.x) % 1, clipY, fog]);
     } else if (q.type === 'log') { shadow(x + 0.1 * k, y, 2.6 * k, 0.3 * k, shade, 130, clipY); const sc = k / 50; sprite(SPR.log, x, y + 2 * sc, sc, sc, op); }
     else if (q.type === 'fence') { const s = SPR.fence; shadow(x, y, q.r * k, 0.18 * k, shade, 90, clipY); sprite(s, x, y, q.w * k / s.w, 1.3 * k / s.h, op); }
@@ -2611,9 +2645,9 @@ function scene(cam, g, o) {
       if (q.say && !q.quiet && q.z - p.z < (down ? 42 : 34) && q.z > p.z + 2) talk.push([q.say, x, y - (down ? 1.3 : 2.1) * k - 8, down ? GOLD : WHITE]);
     }
   }
-  lines = talk;
+  lines = talk; const w = g.words, k = cam.f / (p.z - cam.z); bubble = w ? { text: w.text, f: Math.min(1, w.t * 8, (w.life - w.t) * 6), x: cam.cx + (p.x - cam.x) * k, y: cam.gy + (cam.y - p.y) * k, k } : null;
 }
-let lines = [], torn = []; // what skiers are saying, and trees with snow blowing off them
+let bubble = null, lines = [], torn = []; // what skiers are saying, and trees with snow blowing off them
 /** Drawn after the light is applied, so it stays readable at night. */
 function speech() {
   const talk = lines;
@@ -2623,6 +2657,17 @@ function speech() {
     for (let i = 0; i < 4; i++) for (const u of used) if (Math.abs(u[0] - X) < u[2] + hw && Math.abs(u[1] - y) < 9) y = u[1] - 9;
     used.push([X, y, hw]); tiny(say, X, y + 2, c);
   }
+  if (bubble) balloon(bubble);
+}
+/** Splits a fact into lines that fit beside the rider. */
+function factLines(s, w) { const out = ['']; for (const word of s.split(' ')) { const l = out[out.length - 1]; if (l && tinyW(l + ' ' + word) > w) out.push(word); else out[out.length - 1] = l ? l + ' ' + word : word; } return out; }
+/** The rider's own speech bubble, beside them so the way ahead stays clear. */
+function balloon({ text, f, x, y, k }) {
+  if (f <= 0) return; const gap = 0.62 * k, room = x - gap - 10, ls = factLines(text, Math.min(96, room - 14)), w = Math.max(...ls.map(tinyW)) + 12, h = ls.length * 8 + 8, X = Math.max(4, Math.round(x - gap - 7 - w)), Y = Math.round(y - 1.35 * k - h / 2), white = rgb(236, 242, 246), ink = rgb(22, 32, 62), a = f * 256 | 0;
+  const dot = (u, v, c) => { if (u >= 0 && v >= 0 && u < fb.w && v < fb.h) { const i = v * fb.w + u; fb.px[i] = mix(fb.px[i], c, a); } };
+  const inside = (i, j) => i >= 0 && j >= 0 && i < w && j < h && Math.min(i, w - 1 - i) + Math.min(j, h - 1 - j) > 2, tail = (i, j) => i >= w && i < w + 7 && Math.abs(j - h / 2 - (i - w) * 0.35) < (7 - (i - w)) * 0.5, on = (i, j) => inside(i, j) || tail(i, j);
+  for (let j = -1; j <= h; j++) for (let i = -1; i <= w + 7; i++) if (on(i, j)) dot(X + i, Y + j, white); else if (on(i + 1, j) || on(i - 1, j) || on(i, j + 1) || on(i, j - 1)) dot(X + i, Y + j, ink);
+  if (f > 0.5) ls.forEach((l, i) => tiny(l, X + w / 2, Y + 5 + i * 8, [ink], true));
 }
 
 let still = { key: '', a: null }; // the title pose is redrawn 12 times a second, like a sprite
@@ -2709,6 +2754,7 @@ function skillLight(cam, g, flash) {
   const p = g.p, W = fb.w, H = fb.h, k = cam.f / (p.z - cam.z), X = cam.cx + (p.x - cam.x) * k, Y = cam.gy + (cam.y - p.y) * k, on = g.on > 0 && g.skill;
   if (on === 'show') { const a = smooth(0, 1, g.on); aura(X, Y - 0.8 * k, 2.1 * k, 2.1 * k, 56, 150, 255, (0.36 + 0.08 * Math.sin(g.t * 9)) * a); for (let i = 0; i < 7; i++) { const q = g.t * 2.2 + i * 0.9, x = X + Math.cos(q) * 1.25 * k | 0, y = Y - (0.8 + Math.sin(q * 1.3 + i) * 0.85) * k | 0, n = 2 + (Math.sin(g.t * 14 + i * 2) > 0 ? 2 : 0); for (let d = -n; d <= n; d++) { const c = Math.abs(d) < 2 ? rgb(236, 250, 255) : i % 2 ? rgb(40, 120, 236) : rgb(96, 190, 255); paint(x + d, y, c, a); paint(x, y + d, c, a); } } }
   if (on === 'angel') { const a = smooth(0, 0.5, g.on); aura(X, Y - 1.2 * k, 3 * k, 2.2 * k, 90, 180, 255, 0.2 * a); halo(X, Y - 1.4 * k, 2.3 * k, 1.1 * k, 60, 100, 140, 0.55 * a); slipstream(cam, g, a * smooth(4.4, 3.9, g.on)); }
+  if (on === 'hug') { const a = smooth(0, 0.8, g.on); aura(X, Y - 0.8 * k, 2.2 * k, 2 * k, 70, 190, 84, (0.26 + 0.05 * Math.sin(g.t * 6)) * a); for (let i = 0; i < 9; i++) { const q = g.t * 1.7 + i * 0.7, x = X + Math.cos(q) * (1.1 + 0.2 * Math.sin(i)) * k | 0, y = Y - (0.85 + Math.sin(q * 1.4 + i) * 0.8) * k | 0, c = i % 3 ? rgb(120, 196, 96) : rgb(206, 240, 150), s = Math.cos(q * 3) > 0 ? 1 : -1; for (let d = -2; d <= 2; d++) { paint(x + d, y + d * s, c, a); if (Math.abs(d) < 2) paint(x + d, y + d * s + 1, c, a * 0.8); } } } // leaves circling her
   if (g.frost > 0) frostEdges(g.frost * (0.96 + 0.04 * Math.sin(g.t * 2)));
   if (g.skill === 'kami') {
     const a = clamp((p.v * MPH - 102) / 98, 0, 1); if (on) aura(X, Y - 0.6 * k, (1.3 + a) * k, (1.3 + a) * k, 255, 76, 16, 0.26 + a * 0.12 + 0.06 * Math.sin(g.t * 31));
@@ -2832,7 +2878,7 @@ function mirror(x, y, w, h, g) {
   text(Math.ceil(g.gap) + 'M', x + w / 2, y + h + 5, g.gap < 28 ? RED : WHITE, { align: 0.5 });
 }
 
-return { LOOKS, setLight, lightInfo, grade, makeCam, sky, ground, keepGround, scene, speech, skillLight, snowfall, billows, avalanche, mirror };
+return { LOOKS, setLight, lightInfo, grade, makeCam, sky, ground, keepGround, scene, speech, factLines, skillLight, snowfall, billows, avalanche, mirror };
 })();
 const m0 = (() => {
 const { default: benBoard } = m1;
@@ -2852,14 +2898,14 @@ const { sha256, stretch } = m18;
 const { cloud, ask, refresh } = m19;
 const { input, bindInput, clearInput, holdTee, keyName } = m5;
 const { unlock, play, fx, volumes, ambience, suspend } = m7;
-const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, cleanRate, trickWorth, SKILLS, canUse } = m4;
+const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, TREE_FACTS, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, cleanRate, trickWorth, SKILLS, canUse } = m4;
 const { buildSprites } = m20;
 const { CHARACTERS, setTexture } = m21;
 const { head, HEAD } = m22;
 const { showcase, clips, portrait } = m23;
 const { buildVista, ridgeTop } = m8;
 const { makePost } = m24;
-const { makeCam, LOOKS, setLight, lightInfo, grade, sky, ground, scene, speech, skillLight, snowfall, billows, keepGround, avalanche, mirror } = m25;
+const { makeCam, LOOKS, setLight, lightInfo, grade, sky, ground, scene, speech, factLines, skillLight, snowfall, billows, keepGround, avalanche, mirror } = m25;
 
 let cv = document.getElementById('c'), post = makePost(cv);
 if (post?.broken) { const c = cv.cloneNode(); cv.replaceWith(c); cv = c; post = null; } // a canvas that has tried WebGL cannot go back to plain drawing
@@ -2997,7 +3043,7 @@ function statCard(bottom) {
   const sx = portrait ? x + pad : x + col + pad; let ty = y + 12; text(ch.name, portrait ? x + w / 2 : sx, ty, ch.unlocked ? GOLD : DIM, { k: 2, align: portrait ? 0.5 : 0 });
   ty += 24 + (portrait ? mh : 0); const bar = Math.min(11, Math.floor((x + w - pad - sx - 94) / 10));
   for (const [key, label] of [['top', 'TOP SPEED'], ['trick', 'TRICK SPEED'], ['turn', 'TURN SPEED'], ['jump', 'JUMP HEIGHT']]) {
-    const n = ch.stats?.[key] || 0; text(label, sx, ty, n === 10 ? GOLD : WHITE);
+    const n = (ch.unlocked && ch.stats?.[key]) || 0; text(label, sx, ty, n === 10 ? GOLD : WHITE);
     for (let i = 0; i < 10; i++) rect(sx + 94 + i * bar, ty, bar - 2, 7, i < n ? (n === 10 ? rgb(255, 224 - i * 11, 60) : rgb(96 + i * 6, 190 - i * 4, 255)) : rgb(36, 56, 100));
     if (!n) text('?', sx + 94 + bar * 5, ty, DIM, { align: 0.5 }); ty += 16;
   }
@@ -3266,7 +3312,7 @@ function loop(now) {
 }
 function boot() {
   const b0 = performance.now(); resize(); buildSprites(); buildVista(); buildSummit(); if (DEBUG) window.bootMs = performance.now() - b0; cv.focus(); refresh();
-  if (DEBUG) window.bb = { showcase, clips, portrait, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, beats, SKILLS, sha256, stretch, fx, hold: false };
+  if (DEBUG) window.bb = { showcase, clips, portrait, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, TREE_FACTS, factLines, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, beats, SKILLS, sha256, stretch, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase });
