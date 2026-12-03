@@ -1531,7 +1531,7 @@ const anorak = { spec: 0, matte: true, f: (u, v) => {
   const n = 1 - 0.1 * grain(u, v); set(24 * n, 24 * n, 26 * n); // solid black softshell
 } };
 const DALLIN = {
-  helmet: charcoal, lens: visor, jacket: anorak, hoodie: anorak, glove: { ...solid(27, 27, 30, 0.12), matte: true }, pants: { ...solid(26, 26, 29, 0.14), matte: true }, boot: { ...solid(28, 28, 31, 0.1), matte: true },
+  helmet: charcoal, lens: visor, jacket: anorak, hoodie: anorak, pants: { ...solid(26, 26, 29, 0.14), matte: true }, boot: { ...solid(28, 28, 31, 0.1), matte: true },
   deck: graphic('dallin', [20, 20, 23], { stripe: true }), base: graphic('dallinBase', [22, 60, 130], { mirror: -1 }), edge: solid(30, 31, 36, 0), bind: { ...solid(30, 30, 33, 0.06), matte: true }, pad: { ...solid(20, 20, 22, 0.06), matte: true },
 };
 const whiteShell = { spec: 70, f: (u, v) => {
@@ -1972,18 +1972,24 @@ const HERO = {
   LUKE: { glow: [255, 142, 52], free: [-0.4, 1.83, 0.04], fist: 'fist', body: 'long', head: 0.1, tip: 0.06, boot: [40, 41, 50], sole: [120, 92, 62], lace: [255, 142, 52], pants: [44, 46, 58], trim: [255, 142, 52], pop: [214, 168, 80] },
 };
 
-/** How a rider stands when showing off: board in one hand, the other doing their own thing. */
-function heroPose(ch) {
-  const h = HERO[ch.name], L = norm([-0.03, 1, 0.03]), N = norm([-0.12, 0, -1]), d = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
-  const bc = [0.585, 0.79, -0.01], bu = norm(add(N, L, -d)), W = cross(bu, L);
+/** How a rider stands when showing off: board in one hand, the other doing their own thing. sway, -1 to 1, has them losing their balance to one side. */
+function heroPose(ch, sway = 0) {
+  const h = HERO[ch.name], L = norm([-0.03 + Math.min(0, sway) * 0.18, 1, 0.03]), N = norm([-0.12, 0, -1]), d = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
+  const bc = add([0.608 - Math.abs(sway) * (sway > 0 ? 0.03 : 0.06), 0.035, -0.033], L, 0.7554), bu = norm(add(N, L, -d)), W = cross(bu, L);
   return { hip: [0.015, 0.87, 0], neck: [-0.012, 1.355, 0.005], psi: -0.07, head: h.head, tip: h.tip, hl: h.free, hr: add(add(add(bc, L, 0.49), W, -0.085), bu, 0.053), fl: [-0.265, 0.1, -0.015], fr: [0.265, 0.1, 0.015], kl: [-0.9, 0, 1], kr: [0.9, 0, 1],
-    bc, bl: L, bu, splay: 0.42, leg: 0.333, shin: 0.326, arm: 0.285, fore: 0.275, big: 1.33, long: 1.52, show: 1 };
+    ...(sway ? teeter(h, sway) : null), bc, bl: L, bu, splay: 0.42, leg: 0.333, shin: 0.326, arm: 0.285, fore: 0.275, big: 1.33, long: 1.52, show: 1 };
+}
+/** Off balance: hips and shoulders go one way, the head the other, the free arm flies up and a foot leaves the ground. */
+function teeter(h, w) {
+  const a = Math.abs(w), mix = (p, q) => p.map((v, i) => lerp(v, q[i], Math.min(1, a * 1.5)));
+  return { hip: [0.015 + w * (w > 0 ? 0.06 : 0.1), 0.87 - a * 0.045, 0], neck: [-0.012 + w * (w > 0 ? 0.05 : 0.25), 1.355 - a * 0.06, 0.05 * a], tip: h.tip - w * 0.28, hl: mix(h.free, [-0.5 + w * (w > 0 ? 0.16 : 0.04), 1.36 + w * 0.26, 0.12]), fl: [-0.265 - Math.max(0, w) * 0.08, 0.1 + Math.max(0, w) * 0.17, -0.015], fr: [0.265, 0.1 + Math.max(0, -w) * 0.17, 0.015] };
 }
 const RIDING = { tip: 0, splay: 0, leg: 0.4, shin: 0.39, arm: 0.305, fore: 0.295, big: 1.2, long: 1.6, show: 0 };
 /** Fills in what a riding pose leaves out. */
 const riding = (p) => ({ ...RIDING, ...p });
 /** The print on Dallin's chest. */
 const LOGO = ['.............', '.#...###...#.', '.#...#.#...#.', '.###.###.###.', '.#.#.#.#.#.#.', '.###.###.###.', '.............', '...##.#.##...', '.............'];
+const HEAD = [0, 0]; // which triangles are the head
 const HOLD = [0, 0]; // which points of the mesh belong to the carrying arm
 /** Builds one rider in a pose. t drives breathing and anything that swings. */
 function hero(ch, t, pose = heroPose(ch)) {
@@ -2048,16 +2054,15 @@ function hero(ch, t, pose = heroPose(ch)) {
     tube(add(wrist, d, -0.02), add(wrist, d, 0.012), r * 0.96, r * 0.96, ch.straightSleeves ? dark : m.cuff, 14);
     if (s < 0 && name !== 'DALLIN') { const O = norm(add(norm([-1, 0.1, 0.55]), d, 0)), q = add(add(sh, sub(e, sh), 0.5), O, r * 0.94); blob(q, norm(cross([0, 1, 0], O)), [0, 1, 0], O, 0.044, 0.044, 0.016, trim, 10, 6); blob(add(q, O, 0.008), norm(cross([0, 1, 0], O)), [0, 1, 0], O, 0.022, 0.022, 0.014, WHITE, 8, 6); } // arm badge
     const G = m.glove, X = norm(cross(Math.abs(d[1]) > 0.85 ? [0, 0, 1] : [0, 1, 0], d)), Y = cross(d, X), at = (l, x, y = 0) => add(add(add(hand, d, l), X, x), Y, y), fist = !show ? (pose.straight ? 'wave' : 'fist') : hold ? 'grip' : h.fist;
-    if (grip) { // palm and fingers flat on the back of the board, thumb hooked over the near edge
+    if (grip) { // palm and mitten flat on the back of the board, thumb hooked over the near edge
       tube(wrist, onBoard(-0.015, -0.045, 0.012), 0.066, 0.05, shade(G, 0.72), 12); blob(onBoard(0, 0, 0), pose.bl, pose.bu, bW, 0.07, 0.043, 0.078, G, 14, 8);
-      for (let i = 0; i < 4; i++) { const l = (i - 1.5) * 0.037; tube(onBoard(l, 0.03, 0.002), onBoard(l * 1.12, 0.118 - Math.abs(i - 1.6) * 0.014, -0.016), 0.026, 0.021, i % 2 ? G : shade(G, 0.9), 7); }
+      blob(onBoard(0.002, 0.055, -0.004), pose.bl, pose.bu, bW, 0.079, 0.04, 0.092, G, 16, 10);
       tube(onBoard(0.03, -0.075, 0), onBoard(0.05, -0.1, -0.084), 0.029, 0.028, G, 8); tube(onBoard(0.05, -0.1, -0.084), onBoard(0.06, -0.015, -0.1), 0.028, 0.025, G, 8); HOLD[1] = mesh().nv; continue;
     }
     tube(add(wrist, d, 0.02), add(wrist, d, 0.05), 0.078, 0.07, shade(G, 0.72), 12); tube(add(wrist, d, 0.052), add(wrist, d, 0.06), 0.078, 0.078, name === 'JAMAY' || name === 'LUKE' ? trim : INKY, 12);
     blob(at(0.02, 0), X, Y, d, 0.072, 0.058, 0.078, G, 14, 8);
-    if (fist === 'wave') for (let i = 0; i < 4; i++) tube(at(0.06, (i - 1.5) * 0.036), at(0.145 - Math.abs(i - 1.4) * 0.014, (i - 1.5) * 0.058), 0.025, 0.021, G, 7);
-    else if (fist === 'shaka') { tube(at(0.02, -0.06), at(0.07, -0.145), 0.027, 0.023, G, 7); tube(at(0.02, 0.06), at(0.085, 0.14), 0.024, 0.02, G, 7); for (let i = 0; i < 3; i++) ball(at(0.072, (i - 1) * 0.036, 0.018), 0.031, shade(G, 0.9), 7); } else for (let i = 0; i < 4; i++) ball(at(0.066, (i - 1.5) * 0.034, fist === 'grip' ? -0.02 : 0.012), 0.033, i % 2 ? G : shade(G, 0.9), 7);
-    if (fist !== 'shaka') tube(at(-0.005, s * 0.06, 0.02), at(0.06, s * 0.085, 0.035), 0.029, 0.025, G, 7);
+    const flatHand = fist === 'wave'; blob(at(flatHand ? 0.088 : 0.062, 0, flatHand ? 0 : 0.008), X, Y, d, 0.078, flatHand ? 0.046 : 0.058, flatHand ? 0.1 : 0.074, G, 16, 10);
+    const out = fist === 'shaka' ? 1 : flatHand ? 0.7 : 0; tube(at(0, s * 0.05, 0.016), at(0.06 + out * 0.015, s * (0.09 + out * 0.055), 0.03 * (1 - out)), 0.033, 0.028, G, 8);
   }
   const hood = name === 'BEN' || name === 'JAMAY' || name === 'DALLIN' ? m.hoodie : m.jacket, inner = name === 'CIARA' ? m.hoodie : name === 'LUKE' ? m.hoodie : shade(hood, 0.45), fat = 1.08 * (ch.hood || 1);
   const collar = (rad, r0, r1, y, mat, n = 14) => { let last = null; for (let i = 0; i <= n; i++) { const a = lerp(-2.75, 2.75, i / n) + Math.PI, k = (1 + Math.cos(a - Math.PI)) / 2, q = add(add(add(neck, R, Math.sin(a) * rad * 1.1), Z, Math.cos(a) * rad), U, y + (1 - k) * -0.035 + k * 0.012), r = lerp(r0, r1, k); if (last) tube(last[0], q, last[1], r, mat, 9); last = [q, r]; } };
@@ -2067,7 +2072,7 @@ function hero(ch, t, pose = heroPose(ch)) {
   if (ch.furHood) for (let i = 0; i <= 18; i++) { const a = lerp(-2.5, 2.5, i / 18) + Math.PI, j = Math.sin(i * 7.3), q = add(add(add(neck, R, Math.sin(a) * 0.2), Z, Math.cos(a) * 0.185 - 0.012), U, -0.03 + j * 0.012); ball(q, 0.047 + (i % 3) * 0.007, i % 2 ? m.fur : shade(m.fur, 1.28), 7); tube(q, add(add(add(q, R, Math.sin(a) * 0.055), Z, Math.cos(a) * 0.055), U, 0.02 + j * 0.02), 0.022, 0.006, shade(m.fur, i % 2 ? 1.4 : 1.1), 5); }
   tube(add(neck, U, -0.02), add(neck, U, 0.09), 0.098, 0.09, name === 'JAMAY' || name === 'CIARA' ? m.mask : name === 'LUKE' ? m.hoodie : shade(m.hoodie, 0.8), 14);
   const ha = pose.head + Math.sin(t * 0.9) * 0.05 * pose.show, hf = [Math.sin(ha), 0, Math.cos(ha)], hu = norm([pose.tip, 1, 0.02]), hr = norm(cross(hu, hf)), hz = cross(hr, hu), base = add(neck, U, 0.03), hc = add(add(neck, hu, 0.2), hz, 0.025);
-  scaled(base, pose.big, () => {
+  HEAD[0] = mesh().tris.length; scaled(base, pose.big, () => {
     const skin = name === 'LUKE', face = !skin ? { ...m.mask, matte: h.matte, fold: (u, v) => 0.3 * Math.sin(v * 13 + Math.cos(u * 2) * 2) } : { spec: 0, f: (u, v) => { const o = mesh().out, a = Math.abs(u + 0.05), put = (r, g, l) => { o[0] = r; o[1] = g; o[2] = l; }, y = v + a * a * -0.9; if (a < 0.4 && y > -0.62 && y < -0.42) return put(252, 252, 250); if (a < 0.46 && y > -0.7 && y < -0.36) return put(150, 72, 66); if (a > 0.5 && a < 0.85 && v > -0.4 && v < -0.12) return put(242, 160, 140); put(242, 194, 166); } };
     blob(add(add(hc, hu, -0.07), hz, 0.008), hr, hu, hz, 0.102, 0.104, 0.12, face, 24, 14); if (skin) ball(add(add(hc, hu, -0.083), hz, 0.13), 0.02, flat(236, 176, 150, { line: false }), 7);
     const base = m.lens, glass = { spec: 0, line: true, f: (u, v) => { base.f(u, v); const o = mesh().out, q = u * 0.9 + v * 0.22 + Math.sin(turn) * 1.1, s = (q > 0.1 && q < 0.3) || (q > 0.4 && q < 0.48); if (v > 0.62) { o[0] = Math.min(255, o[0] + 30); o[1] += 70; o[2] += 40; } else if (v < -0.55) { o[0] *= 0.72; o[1] *= 0.5; o[2] *= 0.8; } if (s) { o[0] = 255; o[1] = Math.min(255, o[1] * 0.4 + 160); o[2] = Math.min(255, o[2] * 0.4 + 140); } }, glow: 1 };
@@ -2081,6 +2086,8 @@ function hero(ch, t, pose = heroPose(ch)) {
       blob(add(q, hu, -0.04), hr, hu, hz, 0.026, 0.05, 0.024, flat(...(name === 'JAMAY' ? [150, 112, 80] : [244, 212, 148])), 8, 6); ball(q, 0.024, trim, 6);
     }
   });
+
+  HEAD[1] = mesh().tris.length;
   if (pose.loose) place(pose.loose);
   const L = norm(pose.bl), N = norm(add(pose.bu, L, -(pose.bu[0] * L[0] + pose.bu[1] * L[1] + pose.bu[2] * L[2])));
   plank(pose.bc, L, N, pose.long, 0.3, m.deck, m.base, m.edge, ch.blunt); for (const s of [-0.27, 0.27]) binding(add(add(pose.bc, L, s), N, 0.008), L, N, ch.goofy ? cross(L, N) : cross(N, L), ch.bindings || 'strap', m, pose.bu[1] > 0.5);
@@ -2165,9 +2172,14 @@ function stage(x, y, f, t, glow, front) {
   for (let j = -ry * 0.62 | 0; j <= ry * 0.62; j++) for (let i = -r * 0.62 | 0; i <= r * 0.62; i++) if ((i / (r * 0.62)) ** 2 + (j / (ry * 0.62)) ** 2 < 1) dot(i, j, rgb(8, 12, 34), 110); // contact shadow
 }
 
+/** Just a rider's head, level and facing straight out, for the browser tab (tools/icon.py). f is pixels per metre. */
+function portrait(ch, f) {
+  turn = 0.12; style.grain = 0; begin({ yaw: Math.PI }); hero({ ...ch, chinStrap: false }, 0, { ...heroPose(ch), psi: 0, head: 0, tip: 0 });
+  const { tris } = mesh(); tris.length = HEAD[1]; tris.splice(0, HEAD[0]); return paint(f, 1, [112, 122, 146], false, { halo: false });
+}
 /** Does the carrying arm or hand pass through the board? Counts the places where it does. For the tests. */
-function clips(ch, t = 0) {
-  begin({}); const pose = heroPose(ch); hero(ch, t, pose); const { P, tris } = mesh(), L = pose.bl, N = pose.bu, W = cross(N, L), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; let n = 0;
+function clips(ch, t = 0, sway = 0) {
+  begin({}); const pose = heroPose(ch, sway); hero(ch, t, pose); const { P, tris } = mesh(), L = pose.bl, N = pose.bu, W = cross(N, L), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; let n = 0;
   const at = (i) => { const q = sub([P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], pose.bc); return [dot(q, L), dot(q, W), dot(q, N)]; };
   for (let k = 0; k < tris.length; k += 4) { if (tris[k] < HOLD[0] || tris[k] >= HOLD[1]) continue; const v = [at(tris[k]), at(tris[k + 1]), at(tris[k + 2])]; for (let i = 0; i < 3; i++) { const a = v[i], b = v[(i + 1) % 3]; if (a[2] * b[2] >= 0) continue; const f = a[2] / (a[2] - b[2]); if (Math.abs(lerp(a[1], b[1], f)) < 0.13 && Math.abs(lerp(a[0], b[0], f)) < 0.7) n++; } }
   return n;
@@ -2180,20 +2192,20 @@ function fallen(ch, yaw, s, f) {
 }
 /**
  * A rider on the turntable, feet at (x, y). f is pixels per metre, yaw which way they face and t the time.
- * down runs from 0, standing, to 1, knocked flat. white paints them as one white flash.
+ * sway, -1 to 1, has them teetering. down runs from 0, standing, to 1, knocked flat. white paints them as one white flash.
  * Every picture is drawn once and kept: 84 directions, each with 12 steps of breathing.
  */
 const FRAMES = 84, BREATHS = 12, reel = new Map(), wrap = (v, n) => ((Math.round(v) % n) + n) % n;
-function showcase(ch, x, y, f, yaw, t = 0, { down = 0, white = false } = {}) {
-  const h = HERO[ch.name], glow = h ? h.glow : [96, 118, 170], n = wrap(yaw / (2 * Math.PI) * FRAMES, FRAMES), b = down || !h ? 0 : wrap(t * 2.7 / (2 * Math.PI) * BREATHS, BREATHS), d = Math.round(down * 12) / 12, key = `${ch.name} ${f.toFixed(1)} ${n} ${b} ${d}${white ? 'w' : ''}`; let a = reel.get(key);
+function showcase(ch, x, y, f, yaw, t = 0, { down = 0, white = false, sway = 0 } = {}) {
+  const h = HERO[ch.name], glow = h ? h.glow : [96, 118, 170], v = down ? 0 : Math.round(clamp(sway, -1, 1) * 5) / 5, n = v ? wrap(yaw / (4 * Math.PI) * FRAMES, FRAMES / 2) * 2 : wrap(yaw / (2 * Math.PI) * FRAMES, FRAMES), b = down || v || !h ? 0 : wrap(t * 2.7 / (2 * Math.PI) * BREATHS, BREATHS), d = Math.round(down * 12) / 12, key = `${ch.name} ${f.toFixed(1)} ${n} ${b} ${d} ${v}${white ? 'w' : ''}`; let a = reel.get(key);
   if (!a) {
     if (reel.size > 700) reel.clear(); turn = n / FRAMES * 2 * Math.PI; style.plaid = 1.75; style.line = 1.9; style.grain = 0; const s = (ch.size || 1) * (h ? 1 : 0.84), q = d ? fallen(h ? ch : { name: 'BEN' }, turn, s, d) : null;
-    begin(q ? q.body : { yaw: turn, s }); if (h) hero(ch, b / BREATHS * 2 * Math.PI / 2.7, q ? q.pose : heroPose(ch)); else rider(POWER, ch, {}, 2); a = paint(f, 2, glow, !h); if (white) a = { ...a, px: a.px.map((c) => (c >>> 24 < 128 ? c : 0xffffffff)) }; reel.set(key, a);
+    begin(q ? q.body : { yaw: turn, s, com: 0, lean: h ? 0 : v * 0.14 }); if (h) hero(ch, b / BREATHS * 2 * Math.PI / 2.7, q ? q.pose : heroPose(ch, v)); else rider(POWER, ch, {}, 2); a = paint(f, 2, glow, !h); if (white) a = { ...a, px: a.px.map((c) => (c >>> 24 < 128 ? c : 0xffffffff)) }; reel.set(key, a);
   }
   stage(x, y, f, t, glow, false); blit(a, x, y - 2, 2); stage(x, y, f, t, glow, true);
 }
 
-return { heroPose, riding, figure, put, clips, showcase };
+return { heroPose, riding, figure, put, portrait, clips, showcase };
 })();
 const m24 = (() => {
 
@@ -2831,7 +2843,7 @@ const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES,
 const { buildSprites } = m20;
 const { CHARACTERS, setTexture } = m21;
 const { head, HEAD } = m22;
-const { showcase, clips } = m23;
+const { showcase, clips, portrait } = m23;
 const { buildVista, ridgeTop } = m8;
 const { makePost } = m24;
 const { makeCam, LOOKS, setLight, lightInfo, grade, sky, ground, scene, speech, skillLight, snowfall, billows, keepGround, avalanche, mirror } = m25;
@@ -2852,24 +2864,29 @@ function resize() {
 }
 const S = { mode: 'title', menu: null, t: 0, mt: 0, g: newRun(1), char: 0, bind: null, deny: 0, hot: null, name: '', rank: -1, entering: false, record: false, sel: 0, card: false, cardT: 0, pw: '', caps: true, sure: '', sureT: 0, news: [], scroll: 0, wheel: 0, list: null, drag: null, step: 'name', pin: '', taken: false, note: '', again: null, req: 0, key: '' };
 let btns = [];
-const FACING = 2.97, TURN = 0.9, doll = { yaw: FACING, spin: 0, auto: true, wait: 0, grab: null, box: null, f: 90, swings: [], rattle: 0, fall: null };
-function resetDoll() { Object.assign(doll, { yaw: FACING, spin: 0, auto: true, wait: 0, grab: null, swings: [], rattle: 0, fall: null }); }
+const FACING = 2.97, TURN = 0.9, doll = { yaw: FACING, spin: 0, auto: true, wait: 0, grab: null, box: null, f: 90, swings: [], rattle: 0, dizzy: 0, sway: 0, pace: 0, base: 0, fall: null };
+function resetDoll() { Object.assign(doll, { yaw: FACING, spin: 0, auto: true, wait: 0, grab: null, swings: [], rattle: 0, dizzy: 0, sway: 0, pace: 0, base: 0, fall: null }); }
 function grabDoll(x, id) { doll.grab = { id, x, dir: 0, from: x, moved: 0, at: S.t }; doll.spin = 0; }
 function dragDoll(x) {
-  const d = doll, g = d.grab, dx = x - g.x; if (!dx) return; g.x = x; g.moved += Math.abs(dx); const a = -dx / (d.f * 0.6), dt = Math.max(1 / 120, S.t - g.at); g.at = S.t;
+  const d = doll, g = d.grab, dx = x - g.x; if (!dx) return; g.x = x; g.moved += Math.abs(dx); d.pace += Math.abs(dx) / d.f; const a = -dx / (d.f * 0.6), dt = Math.max(1 / 120, S.t - g.at); g.at = S.t;
   if (!d.fall) { d.yaw += a; d.spin = lerp(d.spin, clamp(a / dt, -14, 14), 0.5); }
-  const dir = Math.sign(dx); if (dir !== g.dir) { if (g.dir && Math.abs(g.turn - g.from) > d.f * 0.22) { d.swings.push(S.t); d.rattle = Math.min(1, d.rattle + 0.3); } g.from = g.turn ?? x; g.dir = dir; } g.turn = x; // a swing is a decent distance one way before turning back
+  const dir = Math.sign(dx); if (dir !== g.dir) { if (g.dir && Math.abs(g.turn - g.from) > d.f * 0.3) d.swings.push(S.t); g.from = g.turn ?? x; g.dir = dir; } g.turn = x; // a swing is a decent distance one way before turning back
 }
 function dropDoll() { const d = doll, g = d.grab; d.grab = null; if (!g) return; if (g.moved < 4) { d.auto = !d.auto || d.wait > 0; d.wait = 0; d.spin = 0; fx('blip'); } else { if (S.t - g.at > 0.08) d.spin = 0; d.wait = 2.5; } }
 function moveDoll(dt) {
   const d = doll, ch = CHARACTERS[S.char]; if (S.shown !== S.char || (!S.card && S.cardT < 0.05)) { S.shown = S.char; resetDoll(); }
-  d.swings = d.swings.filter((t) => S.t - t < 1); const shaking = d.swings.length > 0 && S.t - d.swings[d.swings.length - 1] < 0.3; d.rattle = Math.max(0, d.rattle - dt * (shaking ? 0.4 : 2.6));
-  if (d.fall) {
-    const q = d.fall, was = q.t; q.t += dt; if (q.up !== undefined) { q.up += dt; if (q.up > 0.42) { d.fall = null; d.yaw = FACING; d.spin = 0; d.wait = 0.8; d.swings = []; fx('blip'); } return; }
-    if (was < 0.34 && q.t >= 0.34) { fx('land', 1.4); fx(ch.oof || 'oof', ch.oof ? ch.voice : 1); d.rattle = 1; }
-    q.still = shaking || q.t < 0.34 ? 0 : q.still + dt; if (q.still > 0.55) q.up = 0; return;
+  d.swings = d.swings.filter((t) => S.t - t < 1); const hard = d.swings.length >= 3 && S.t - d.swings[d.swings.length - 1] < 0.35; d.pace *= Math.exp(-2.5 * dt); // pace: how far they have been dragged lately
+  if (!d.fall) { // the longer the shaking goes on the worse it gets, and it wears off when it stops
+    if (!hard) d.base = 0; else if (!d.base || d.dizzy < 0.4) d.base = Math.max(d.base, d.pace);
+    d.dizzy = clamp(d.dizzy + dt * (!hard ? -0.8 : d.pace > d.base * 1.35 ? 1.2 : 0.5), 0, 1); d.sway = Math.sin(S.t * 10) * smooth(0, 0.8, d.dizzy);
   }
-  if (d.swings.length >= 4) { d.fall = { t: 0, still: 0, from: d.yaw }; d.spin = 0; return; }
+  d.rattle = d.fall ? Math.max(0, d.rattle - dt * (hard ? 0.8 : 2.6)) : 0.55 * d.dizzy * d.dizzy;
+  if (d.fall) {
+    const q = d.fall, was = q.t; q.t += dt; if (q.up !== undefined) { q.up += dt; if (q.up > 0.42) { d.fall = null; d.yaw = FACING; d.spin = 0; d.wait = 0.8; d.swings = []; d.dizzy = d.sway = d.base = 0; fx('blip'); } return; }
+    if (was < 0.34 && q.t >= 0.34) { fx('land', 1.4); fx(ch.oof || 'oof', ch.oof ? ch.voice : 1); d.rattle = 1; }
+    q.still = hard || q.t < 0.34 ? 0 : q.still + dt; if (q.still > 0.55) q.up = 0; return;
+  }
+  if (d.dizzy >= 1) { d.fall = { t: 0, still: 0, from: d.yaw }; d.spin = 0; return; }
   if (d.grab) { if (S.t - d.grab.at > 0.08) d.spin = 0; return; }
   d.yaw += d.spin * dt; d.spin *= Math.exp(-2.6 * dt); d.wait = Math.max(0, d.wait - dt); if (d.auto && !d.wait) d.yaw += TURN * dt;
 }
@@ -2963,7 +2980,7 @@ function statCard(bottom) {
   const pad = 12, col = Math.round(Math.min(142, w * 0.38)), lines = wrap(ch.unlocked ? ch.skill.text : 'KEEP BOMBING. THIS RIDER IS STILL WAXING THEIR BOARD.', Math.floor(((portrait ? w : w - col) - pad * 2) / 8)), body = 34 + 4 * 16 + 8 + 15 + lines.length * 12 + 34;
   const h = portrait ? Math.min(bottom - top, body + 190) : Math.min(bottom - top, Math.max(body, 226)), x = Math.round(W - 8 - w + (1 - S.cardT) * (w + 20) + jolt()), y = Math.round(top + (bottom - top - h) / 2 + jolt()), mh = portrait ? h - body : h - 70;
   panel(x, y, w, h);
-  const px = Math.min(portrait ? mh / 2.24 : (h - 26) / 2.04, (portrait ? w : col) / 1.42), mx = portrait ? x + w / 2 : x + col / 2 + 4, my = portrait ? y + 28 + mh - px * 0.2 : y + h - 12 - px * 0.2; if (DEBUG) S.model = [Math.round(mx - px * 0.75), Math.round(my - px * 2), Math.round(px * 1.5), Math.round(px * 2.26)]; const q = doll.fall, DOWN = 2.62; doll.f = px; doll.box = { x: mx - px * 0.75, y: my - px * 2, w: px * 1.5, h: px * 2.26 }; const near = q ? DOWN + Math.round((q.from - DOWN) / (2 * Math.PI)) * 2 * Math.PI : 0, dn = q ? clamp(q.t / 0.34, 0, 1) : 0; showcase(ch, mx, my, px, q ? lerp(q.from, near, dn) : doll.yaw, S.t, { down: dn, white: q?.up !== undefined && Math.floor(q.up * 14) % 2 === 0 }); if (!ch.unlocked) ['COMING', 'SOON!'].forEach((s, i) => text(s, mx, my - px * 1.05 + i * 18, S.deny > 0 ? RED : GOLD, { k: 2, align: 0.5 }));
+  const px = Math.min(portrait ? mh / 2.24 : (h - 26) / 2.04, (portrait ? w : col) / 1.42), mx = portrait ? x + w / 2 : x + col / 2 + 4, my = portrait ? y + 28 + mh - px * 0.2 : y + h - 12 - px * 0.2; if (DEBUG) S.model = [Math.round(mx - px * 0.75), Math.round(my - px * 2), Math.round(px * 1.5), Math.round(px * 2.26)]; const q = doll.fall, DOWN = 2.62; doll.f = px; doll.box = { x: mx - px * 0.75, y: my - px * 2, w: px * 1.5, h: px * 2.26 }; const near = q ? DOWN + Math.round((q.from - DOWN) / (2 * Math.PI)) * 2 * Math.PI : 0, dn = q ? clamp(q.t / 0.34, 0, 1) : 0; showcase(ch, mx, my, px, q ? lerp(q.from, near, dn) : doll.yaw, S.t, { sway: doll.sway, down: dn, white: q?.up !== undefined && Math.floor(q.up * 14) % 2 === 0 }); if (!ch.unlocked) ['COMING', 'SOON!'].forEach((s, i) => text(s, mx, my - px * 1.05 + i * 18, S.deny > 0 ? RED : GOLD, { k: 2, align: 0.5 }));
   const sx = portrait ? x + pad : x + col + pad; let ty = y + 12; text(ch.name, portrait ? x + w / 2 : sx, ty, ch.unlocked ? GOLD : DIM, { k: 2, align: portrait ? 0.5 : 0 });
   ty += 24 + (portrait ? mh : 0); const bar = Math.min(11, Math.floor((x + w - pad - sx - 94) / 10));
   for (const [key, label] of [['top', 'TOP SPEED'], ['trick', 'TRICK SPEED'], ['turn', 'TURN SPEED'], ['jump', 'JUMP HEIGHT']]) {
@@ -3236,7 +3253,7 @@ function loop(now) {
 }
 function boot() {
   const b0 = performance.now(); resize(); buildSprites(); buildVista(); buildSummit(); if (DEBUG) window.bootMs = performance.now() - b0; cv.focus(); refresh();
-  if (DEBUG) window.bb = { showcase, clips, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, beats, SKILLS, sha256, stretch, fx, hold: false };
+  if (DEBUG) window.bb = { showcase, clips, portrait, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, beats, SKILLS, sha256, stretch, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase });
