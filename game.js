@@ -1284,14 +1284,12 @@ const charcoal = { spec: 95, f: (u, v) => { // full-shell helmet, no goggle stra
   set(82, 85, 95);
 } };
 const visor = { spec: 200, f: (u, v) => { const k = clamp(Math.abs(u) / 1.3, 0, 1); set(255, lerp(52, 214, k * k) + v * 30, lerp(38, 30, k)); } };
-const anorak = { spec: 10, f: (u, v) => {
-  const n = 1 - 0.14 * grain(u, v) + 0.1 * Math.sin(u * 17 + Math.sin(v * 13) * 2) * Math.sin(v * 21);
-  if ((v > 0.385 && v < 0.393) || (v > -0.165 && v < -0.155)) return set(26, 27, 33); // yoke and hem seams
-  set(58 * n, 60 * n, 70 * n);
+const anorak = { spec: 0, matte: true, f: (u, v) => {
+  const n = 1 - 0.1 * grain(u, v); set(24 * n, 24 * n, 26 * n); // solid black softshell
 } };
 const DALLIN = {
-  helmet: charcoal, lens: visor, jacket: anorak, hoodie: anorak, glove: solid(36, 37, 44, 0.12), pants: solid(34, 34, 41, 0.14), boot: solid(30, 30, 36, 0.1),
-  deck: graphic('dallin', [20, 20, 23], { stripe: true }), base: graphic('dallinBase', [22, 60, 130], { mirror: -1 }), edge: solid(30, 31, 36, 0), bind: solid(34, 35, 41, 0.06, 50), pad: solid(20, 20, 24, 0.06),
+  helmet: charcoal, lens: visor, jacket: anorak, hoodie: anorak, glove: { ...solid(27, 27, 30, 0.12), matte: true }, pants: { ...solid(26, 26, 29, 0.14), matte: true }, boot: { ...solid(28, 28, 31, 0.1), matte: true },
+  deck: graphic('dallin', [20, 20, 23], { stripe: true }), base: graphic('dallinBase', [22, 60, 130], { mirror: -1 }), edge: solid(30, 31, 36, 0), bind: { ...solid(30, 30, 33, 0.06), matte: true }, pad: { ...solid(20, 20, 22, 0.06), matte: true },
 };
 const whiteShell = { spec: 70, f: (u, v) => {
   const a = Math.abs(u);
@@ -1637,7 +1635,7 @@ const DALLIN = {
   art: [
     '.....ooooo', '...oohhhhh', '..ohhhhhdd', '..ohllhhdd', '.ohllhhhdd', '.ohllvhhdd', '.ohlhvhhdd', '.ohlhvhhdd', '.ohhhhhhhh', 'ohhvvvvvvv',
     'ohhggggggg', 'ohgggggggg', 'ohgggggggg', 'ohgggggggg', 'ohhggggggg', 'ohhhggggvv', '.ohhmmmmmm', '.oohmmmmmm', '...onnnnnn', '....oooooo'],
-  h: [72, 75, 86], l: [122, 127, 142], d: [52, 54, 63], v: [12, 12, 16], s: [12, 12, 16], m: [30, 30, 36], n: [48, 50, 59], lens: [[255, 44, 40], [255, 206, 48]],
+  h: [50, 50, 54], l: [98, 98, 104], d: [36, 36, 39], v: [10, 10, 12], s: [10, 10, 12], m: [24, 24, 27], n: [34, 34, 37], lens: [[255, 44, 40], [255, 206, 48]],
 };
 const JAMAY = { // k skin, r hair, y highlights, w mouth
   art: [
@@ -1717,7 +1715,7 @@ const TORSO = {
   baggy: [[-0.42, 0.2, 0.15], [-0.42, 0.276, 0.204], [-0.3, 0.28, 0.206], [-0.2, 0.294, 0.222], [0.02, 0.262, 0.2], [0.3, 0.214, 0.166], [0.55, 0.21, 0.16], [0.76, 0.208, 0.138], [0.88, 0.17, 0.118], [0.96, 0.115, 0.092], [1.02, 0.068, 0.068]],
   long: [[-0.68, 0.24, 0.17], [-0.68, 0.346, 0.24], [-0.36, 0.296, 0.216], [-0.04, 0.214, 0.166], [0.02, 0.204, 0.158], [0.28, 0.212, 0.16], [0.55, 0.23, 0.158], [0.76, 0.232, 0.142], [0.88, 0.19, 0.12], [0.96, 0.12, 0.095], [1.02, 0.07, 0.07]],
 };
-const WHITE = flat(246, 248, 252, { line: false }), INKY = flat(26, 27, 36), STEEL = flat(196, 206, 224, { line: false });
+const WHITE = flat(246, 248, 252, { line: false }), NAVY = flat(26, 27, 36), STEEL = flat(196, 206, 224, { line: false });
 
 /**
  * Who stands how, and what they wear. free is where the empty hand goes, fist what it does.
@@ -1725,7 +1723,7 @@ const WHITE = flat(246, 248, 252, { line: false }), INKY = flat(26, 27, 36), STE
  */
 const HERO = {
   BEN: { glow: [74, 206, 255], free: [-0.47, 1.14, 0.2], fist: 'shaka', body: 'std', head: 0.16, tip: 0.05, boot: [62, 64, 76], sole: [214, 206, 186], lace: [236, 178, 60], pants: [46, 48, 62], trim: [228, 222, 204], pop: [236, 178, 60] },
-  DALLIN: { glow: [72, 122, 255], free: [-0.44, 0.83, 0.12], fist: 'fist', body: 'std', head: -0.14, tip: -0.03, boot: [44, 46, 58], sole: [30, 92, 214], lace: [120, 170, 255], pants: [27, 31, 50], trim: [38, 112, 240], pop: [38, 112, 240] },
+  DALLIN: { glow: [176, 180, 194], matte: true, free: [-0.44, 0.83, 0.12], fist: 'fist', body: 'std', head: -0.14, tip: -0.03, boot: [30, 30, 33], sole: [15, 15, 17], lace: [62, 62, 67], pants: [23, 23, 26], trim: [40, 40, 44], pop: [40, 40, 44] },
   JAMAY: { glow: [204, 120, 255], free: [-0.235, 0.9, 0.12], fist: 'hip', body: 'baggy', head: 0.2, tip: 0.09, boot: [74, 62, 92], sole: [232, 232, 240], lace: [190, 140, 255], pants: [228, 230, 242], trim: [168, 120, 240], pop: [168, 120, 240] },
   CIARA: { glow: [188, 240, 255], free: [-0.46, 1.6, 0.1], fist: 'wave', body: 'std', head: -0.18, tip: -0.08, boot: [58, 60, 74], sole: [240, 240, 244], lace: [130, 214, 255], pants: [52, 56, 76], trim: [108, 200, 244], pop: [108, 200, 244] },
   LUKE: { glow: [255, 142, 52], free: [-0.4, 1.83, 0.04], fist: 'fist', body: 'long', head: 0.1, tip: 0.06, boot: [40, 41, 50], sole: [120, 92, 62], lace: [255, 142, 52], pants: [44, 46, 58], trim: [255, 142, 52], pop: [214, 168, 80] },
@@ -1740,11 +1738,14 @@ function heroPose(ch) {
 const RIDING = { tip: 0, splay: 0, leg: 0.4, shin: 0.39, arm: 0.305, fore: 0.295, big: 1.2, long: 1.6, show: 0 };
 /** Fills in what a riding pose leaves out. */
 const riding = (p) => ({ ...RIDING, ...p });
+/** The print on Dallin's chest. */
+const LOGO = ['.............', '.#...###...#.', '.#...#.#...#.', '.###.###.###.', '.#.#.#.#.#.#.', '.###.###.###.', '.............', '...##.#.##...', '.............'];
 /** Builds one rider in a pose. t drives breathing and anything that swings. */
 function hero(ch, t, pose = heroPose(ch)) {
   const h = HERO[ch.name], m = { ...MAT, jacket: MAT.plaid, glove: MAT.leather, cuff: MAT.fleece, ...ch.skin }, b = ch.bulk || 1, w = ch.shoulders || 1, breathe = Math.sin(t * 2.7) * 0.009, name = ch.name;
   const show = pose.show > 0.5, hip = pose.hip, neck = add(pose.neck, [0, breathe, 0]), U = norm(sub(neck, hip)), F = [Math.sin(pose.psi), 0, Math.cos(pose.psi)], R = norm(cross(U, F)), Z = cross(R, U), len = Math.hypot(...sub(neck, hip)), rings = TORSO[h.body], sg = 28;
-  const pants = flat(...h.pants), sole = flat(...h.sole), lace = flat(...h.lace, { line: false }), trim = flat(...h.trim, { line: false }), pop = flat(...h.pop, { line: false }), boot = flat(...h.boot), lit = shade(boot, 1.5);
+  const flat = (r, g, b, extra) => ({ spec: 0, matte: h.matte, f: solid(r, g, b, 0).f, ...extra }); // matte: black kit that stays black in any light
+  const INKY = h.matte ? flat(14, 14, 16) : NAVY, pants = flat(...h.pants), sole = flat(...h.sole), lace = flat(...h.lace, { line: false }), trim = flat(...h.trim, { line: false }), pop = flat(...h.pop, { line: false }), boot = flat(...h.boot), lit = shade(boot, 1.5);
   const jacket = cloth(m.jacket, drape), flap = cloth(shade(m.jacket, 1.12), null), dark = cloth(shade(m.jacket, 0.5), null);
   for (const s of [-1, 1]) {
     const foot = s < 0 ? pose.fl : pose.fr, toe = pose.bu[1] > 0.5 ? [ch.goofy ? -1 : 1, 0, 0] : norm(add(F, R, s * pose.splay)), side = [toe[2], 0, -toe[0]], hp = add(add(add(hip, R, 0.1 * s), U, -0.03), Z, -0.02), ank = add(foot, [0, 0.13, -0.01]), k = joint(hp, ank, pose.leg, pose.shin, s < 0 ? pose.kl : pose.kr), fat = (ch.baggy ? 1.2 : 1.04) * b, D = norm(sub(ank, k)), O = norm(add([R[0] * s, 0, R[2] * s], F, 0.12)), KF = norm(s < 0 ? pose.kl : pose.kr);
@@ -1766,7 +1767,7 @@ function hero(ch, t, pose = heroPose(ch)) {
   const patch = (q0, q1, a0, a1, mat, o = 0.014) => sheet((i, j) => { const a = lerp(a0, a1, i), q = lerp(q0, q1, j); return { p: on(q, a, o), n: norm(add([R[0] * Math.sin(a), R[1] * Math.sin(a), R[2] * Math.sin(a)], Z, Math.cos(a))), u: a * 0.2, v: q * len }; }, 8, 5, mat);
   loft(rings.map(([q, x, z]) => ({ c: add(hip, U, q * len), rx: x * b, rz: z * b, v: q * len, ur: 0.2 })), R, Z, U, jacket, sg);
   const low = rings[1][0], pocket = (q0, q1, a0, a1) => { patch(q0, q1, a0, a1, flap, 0.016); patch(q1 - 0.07, q1 + 0.015, a0 - 0.03, a1 + 0.03, dark, 0.024); };
-  const placket = (mat, a = 0.065) => patch(low, 0.9, -a, a, mat, 0.018), cord = (a, n, mat = WHITE) => { const p0 = add(on(0.9, a, 0.03), U, 0.01), sway = Math.sin(t * 2.7 + a * 5) * 0.006, p1 = add(add(on(0.9 - n, a * 1.25, 0.026), R, sway), U, 0); tube(p0, p1, 0.0125, 0.0125, mat, 5); ball(p1, 0.018, pop, 6); };
+  const placket = (mat, a = 0.065) => patch(low, 0.9, -a, a, mat, 0.018), cord = (a, n, mat = WHITE, end = pop) => { const p0 = add(on(0.9, a, 0.03), U, 0.01), sway = Math.sin(t * 2.7 + a * 5) * 0.006, p1 = add(add(on(0.9 - n, a * 1.25, 0.026), R, sway), U, 0); tube(p0, p1, 0.0125, 0.0125, mat, 5); ball(p1, 0.018, end, 6); };
   if (name === 'BEN') { // flannel over a grey hoodie
     const grey = flat(128, 130, 144);
     loft([[-0.5, 0.2, 0.15], [-0.5, 0.272, 0.196], [-0.36, 0.27, 0.196]].map(([q, x, z]) => ({ c: add(hip, U, q * len), rx: x, rz: z, v: q * len, ur: 0.2 })), R, Z, U, shade(grey, 0.9), sg);
@@ -1774,10 +1775,11 @@ function hero(ch, t, pose = heroPose(ch)) {
     for (const s of [-1, 1]) { pocket(0.42, 0.64, s * 0.32, s * 0.86); ball(on(0.6, s * 0.58, 0.032), 0.014, WHITE, 6); const c = on(0.9, s * 0.35, 0.03); blob(c, norm([1, s * 0.7, 0]), norm([-s * 0.7, 1, 0]), [0, 0, 1], 0.068, 0.036, 0.026, flap, 10, 6); } // collar points
     patch(-0.02, 0.1, -1.95, -1.55, trim, 0.016); // hem tag
     cord(-0.28, 0.4); cord(0.28, 0.34);
-  } else if (name === 'DALLIN') { // half-zip anorak with a big front pocket
-    patch(-0.12, 0.3, -0.98, 0.98, flap, 0.02); patch(0.23, 0.33, -1.02, 1.02, dark, 0.03); for (const s of [-1, 1]) { ball(on(0.27, s * 0.7, 0.036), 0.015, STEEL, 6); patch(-0.1, 0.18, s * 1.0, s * 1.08, trim, 0.024); }
-    patch(0.42, 0.92, -0.06, 0.06, trim, 0.02); tube(on(0.46, 0, 0.03), on(0.37, 0, 0.036), 0.013, 0.015, WHITE, 5); patch(0.38, 0.425, -3.14, 3.14, flat(186, 204, 240, { line: false }), 0.012); for (const s of [-1, 1]) patch(0.43, 0.8, s * 0.95, s * 2.2, shade(m.jacket, 0.62), 0.008); // reflective band, darker side panels
-    patch(0.5, 0.58, 0.45, 0.8, WHITE, 0.02); patch(low, low + 0.07, -3.14, 3.14, dark, 0.01); cord(-0.34, 0.2, trim); cord(0.34, 0.2, trim);
+  } else if (name === 'DALLIN') { // all-black 686 pullover: tonal print on the chest, pouch with one zip, charcoal drawstrings
+    const coal = flat(50, 50, 54, { line: false }), string = flat(66, 66, 71, { line: false }), print = { spec: 0, matte: true, line: false, f: (u, v) => { const X = Math.floor((u / 0.2 / 0.7 + 1) / 2 * LOGO[0].length), Y = Math.floor((0.7 - v / len) / 0.42 * LOGO.length), o = mesh().out, on = LOGO[clamp(Y, 0, LOGO.length - 1)][clamp(X, 0, LOGO[0].length - 1)] === '#'; o[0] = o[1] = on ? 8 : 58; o[2] = on ? 9 : 62; } };
+    patch(0.28, 0.7, -0.7, 0.7, print, 0.012); patch(-0.34, 0.2, -0.95, 0.95, cloth(shade(m.jacket, 1.25), drape), 0.016); patch(0.2, 0.215, -0.95, 0.95, INKY, 0.018);
+    patch(0.09, 0.15, -0.6, 0.6, coal, 0.022); patch(0.112, 0.128, -0.52, 0.52, flat(14, 14, 18, { line: false }), 0.026); { const p = on(0.11, -0.5, 0.034); tube(p, add(p, U, -0.07), 0.009, 0.013, string, 5); } // zip and its pull
+    cord(-0.5, 0.17, string, string); cord(0.5, 0.15, string, string);
   } else if (name === 'JAMAY') { // oversized hoodie: mountain print, pouch pocket, ribbed hem
     const peak = { spec: 0, f: (u, v) => { const X = u / 0.2 / 0.62, Y = (v / len - 0.36) / 0.32, o = mesh().out, put = (r, g, l) => { o[0] = r; o[1] = g; o[2] = l; }, top = 0.82 - Math.abs(X + 0.1) * 1.15, sm = 0.55 - Math.abs(X - 0.48) * 1.2, moon = Math.hypot(X - 0.42, (Y - 0.78) * 0.9) < 0.2; if (Y < Math.max(top, sm)) { if (Y > Math.max(top, sm) - 0.24 + 0.06 * Math.sin(X * 24)) put(250, 248, 255); else put(150, 96, 236); } else if (moon) put(255, 206, 110); else m.jacket.f(u, v); } };
     patch(0.36, 0.7, -0.62, 0.62, { ...peak, line: false }, 0.012); patch(-0.14, 0.22, -0.84, 0.84, flap, 0.02); for (const s of [-1, 1]) patch(-0.12, 0.14, s * 0.78, s * 0.9, dark, 0.026);
@@ -1791,16 +1793,16 @@ function hero(ch, t, pose = heroPose(ch)) {
     for (const s of [-1, 1]) { pocket(-0.46, -0.12, s * 0.3, s * 0.95); pocket(0.36, 0.6, s * 0.3, s * 0.86); for (const q of [-0.16, 0.56]) ball(on(q, s * 0.6, 0.034), 0.015, pop, 6); tube(on(0.0, s * 0.16, 0.03), add(on(-0.16, s * 0.2, 0.03), R, Math.sin(t * 2.7) * 0.006), 0.011, 0.011, WHITE, 5); ball(on(-0.17, s * 0.2, 0.03), 0.018, trim, 6); }
     patch(-0.03, 0.04, -3.14, 3.14, dark, 0.012); patch(low, low + 0.045, -3.14, 3.14, trim, 0.004); tube(on(0.8, 0, 0.03), on(0.72, 0, 0.036), 0.012, 0.015, trim, 5);
   }
-  { const p = on(-0.3, 1.2, 0.03); tube(add(p, U, 0.03), p, 0.008, 0.008, STEEL, 5); blob(add(p, [0.005 * Math.sin(t * 2.7), -0.05, 0]), Z, [0, 1, 0], R, 0.034, 0.048, 0.008, flat(250, 250, 250, { f: (u, v) => { const o = mesh().out, k = v > 0.1 && v < 0.6; o[0] = k ? h.glow[0] : 250; o[1] = k ? h.glow[1] : 250; o[2] = k ? h.glow[2] : 252; } }), 10, 6); } // lift pass
+  if (name !== 'DALLIN') { const p = on(-0.3, 1.2, 0.03); tube(add(p, U, 0.03), p, 0.008, 0.008, STEEL, 5); blob(add(p, [0.005 * Math.sin(t * 2.7), -0.05, 0]), Z, [0, 1, 0], R, 0.034, 0.048, 0.008, flat(250, 250, 250, { f: (u, v) => { const o = mesh().out, k = v > 0.1 && v < 0.6; o[0] = k ? h.glow[0] : 250; o[1] = k ? h.glow[1] : 250; o[2] = k ? h.glow[2] : 252; } }), 10, 6); } // lift pass
   for (const s of [-1, 1]) {
     const sh = add(add(neck, U, -0.085), R, 0.176 * s * b * w), hand = pose.straight ? add(sh, R, 0.6 * s) : add(s > 0 ? pose.hr : pose.hl, [0, breathe, 0]), hold = s > 0, e = joint(sh, hand, pose.arm, pose.fore, !show ? [s * R[0] * 0.8 - F[0] * 0.4, -0.7, s * R[2] * 0.8 - F[2] * 0.4] : hold ? [0.3, -0.9, -0.5] : h.fist === 'hip' ? [-1, 0.1, -0.5] : h.free[1] > 1.5 ? [-0.9, -0.5, 0] : [-0.7, -0.7, -0.5]);
     const d = norm(sub(hand, e)), wrist = add(hand, d, -0.075), r = (ch.straightSleeves ? 0.104 : 0.108) * b, up = cloth(m.jacket, both(bunch(0.26, 0.06, 80, 0.6), bunch(0.05, 0.05, 60, 0.3))), lo = cloth(m.jacket, both(bunch(0, 0.05, 80, 0.5), bunch(0.2, 0.05, 92, 0.6)));
     tube(sh, e, r * 1.08, r * 0.92, up, 16); tube(e, wrist, r * 0.94, r * 0.86, lo, 16);
     tube(add(sh, norm(sub(e, sh)), 0.035), add(sh, norm(sub(e, sh)), 0.045), r * 1.1, r * 1.1, shade(m.jacket, 0.72), 16); // shoulder seam
     tube(add(wrist, d, -0.02), add(wrist, d, 0.012), r * 0.96, r * 0.96, ch.straightSleeves ? dark : m.cuff, 14);
-    if (s < 0) { const O = norm(add(norm([-1, 0.1, 0.55]), d, 0)), q = add(add(sh, sub(e, sh), 0.5), O, r * 0.94); blob(q, norm(cross([0, 1, 0], O)), [0, 1, 0], O, 0.044, 0.044, 0.016, trim, 10, 6); blob(add(q, O, 0.008), norm(cross([0, 1, 0], O)), [0, 1, 0], O, 0.022, 0.022, 0.014, WHITE, 8, 6); } // arm badge
+    if (s < 0 && name !== 'DALLIN') { const O = norm(add(norm([-1, 0.1, 0.55]), d, 0)), q = add(add(sh, sub(e, sh), 0.5), O, r * 0.94); blob(q, norm(cross([0, 1, 0], O)), [0, 1, 0], O, 0.044, 0.044, 0.016, trim, 10, 6); blob(add(q, O, 0.008), norm(cross([0, 1, 0], O)), [0, 1, 0], O, 0.022, 0.022, 0.014, WHITE, 8, 6); } // arm badge
     const G = m.glove, X = norm(cross(Math.abs(d[1]) > 0.85 ? [0, 0, 1] : [0, 1, 0], d)), Y = cross(d, X), at = (l, x, y = 0) => add(add(add(hand, d, l), X, x), Y, y), fist = !show ? (pose.straight ? 'wave' : 'fist') : hold ? 'grip' : h.fist;
-    tube(add(wrist, d, 0.02), add(wrist, d, 0.05), 0.078, 0.07, shade(G, 0.72), 12); tube(add(wrist, d, 0.052), add(wrist, d, 0.06), 0.078, 0.078, name === 'JAMAY' || name === 'DALLIN' || name === 'LUKE' ? trim : INKY, 12);
+    tube(add(wrist, d, 0.02), add(wrist, d, 0.05), 0.078, 0.07, shade(G, 0.72), 12); tube(add(wrist, d, 0.052), add(wrist, d, 0.06), 0.078, 0.078, name === 'JAMAY' || name === 'LUKE' ? trim : INKY, 12);
     blob(at(0.02, 0), X, Y, d, 0.072, 0.058, 0.078, G, 14, 8);
     if (fist === 'wave') for (let i = 0; i < 4; i++) tube(at(0.06, (i - 1.5) * 0.036), at(0.145 - Math.abs(i - 1.4) * 0.014, (i - 1.5) * 0.058), 0.025, 0.021, G, 7);
     else if (fist === 'shaka') { tube(at(0.02, -0.06), at(0.07, -0.145), 0.027, 0.023, G, 7); tube(at(0.02, 0.06), at(0.085, 0.14), 0.024, 0.02, G, 7); for (let i = 0; i < 3; i++) ball(at(0.072, (i - 1) * 0.036, 0.018), 0.031, shade(G, 0.9), 7); } else for (let i = 0; i < 4; i++) ball(at(0.066, (i - 1.5) * 0.034, fist === 'grip' ? -0.02 : 0.012), 0.033, i % 2 ? G : shade(G, 0.9), 7);
@@ -1815,12 +1817,12 @@ function hero(ch, t, pose = heroPose(ch)) {
   tube(add(neck, U, -0.02), add(neck, U, 0.09), 0.098, 0.09, ch.furHood || name === 'LUKE' ? m.hoodie : shade(m.hoodie, 0.8), 14);
   const ha = pose.head + Math.sin(t * 0.9) * 0.05 * pose.show, hf = [Math.sin(ha), 0, Math.cos(ha)], hu = norm([pose.tip, 1, 0.02]), hr = norm(cross(hu, hf)), hz = cross(hr, hu), base = add(neck, U, 0.03), hc = add(add(neck, hu, 0.2), hz, 0.025);
   scaled(base, pose.big, () => {
-    const skin = name === 'JAMAY' || name === 'LUKE', face = !skin ? { ...m.mask, fold: (u, v) => 0.3 * Math.sin(v * 13 + Math.cos(u * 2) * 2) } : { spec: 0, f: (u, v) => { const o = mesh().out, a = Math.abs(u + (name === 'LUKE' ? 0.05 : 0)), put = (r, g, l) => { o[0] = r; o[1] = g; o[2] = l; }, y = v + a * a * -0.9; if (name === 'LUKE' && a < 0.4 && y > -0.62 && y < -0.42) return put(252, 252, 250); if (name === 'LUKE' && a < 0.46 && y > -0.7 && y < -0.36) return put(150, 72, 66); if (name === 'JAMAY' && a < 0.34 && y > -0.62 && y < -0.44) return put(206, 72, 92); if (a > 0.5 && a < 0.85 && v > -0.4 && v < -0.12) return put(242, 160, 140); put(242, 194, 166); } };
+    const skin = name === 'JAMAY' || name === 'LUKE', face = !skin ? { ...m.mask, matte: h.matte, fold: (u, v) => 0.3 * Math.sin(v * 13 + Math.cos(u * 2) * 2) } : { spec: 0, f: (u, v) => { const o = mesh().out, a = Math.abs(u + (name === 'LUKE' ? 0.05 : 0)), put = (r, g, l) => { o[0] = r; o[1] = g; o[2] = l; }, y = v + a * a * -0.9; if (name === 'LUKE' && a < 0.4 && y > -0.62 && y < -0.42) return put(252, 252, 250); if (name === 'LUKE' && a < 0.46 && y > -0.7 && y < -0.36) return put(150, 72, 66); if (name === 'JAMAY' && a < 0.34 && y > -0.62 && y < -0.44) return put(206, 72, 92); if (a > 0.5 && a < 0.85 && v > -0.4 && v < -0.12) return put(242, 160, 140); put(242, 194, 166); } };
     blob(add(add(hc, hu, -0.07), hz, 0.008), hr, hu, hz, 0.102, 0.104, 0.12, face, 24, 14); if (skin) ball(add(add(hc, hu, -0.083), hz, 0.13), 0.02, flat(236, 176, 150, { line: false }), 7);
     const base = m.lens, glass = { spec: 0, line: true, f: (u, v) => { base.f(u, v); const o = mesh().out, q = u * 0.9 + v * 0.22 + Math.sin(turn) * 1.1, s = (q > 0.1 && q < 0.3) || (q > 0.4 && q < 0.48); if (v > 0.62) { o[0] = Math.min(255, o[0] + 30); o[1] += 70; o[2] += 40; } else if (v < -0.55) { o[0] *= 0.72; o[1] *= 0.5; o[2] *= 0.8; } if (s) { o[0] = 255; o[1] = Math.min(255, o[1] * 0.4 + 160); o[2] = Math.min(255, o[2] * 0.4 + 140); } }, glow: 1 };
     goggles(hc, hr, hu, hz, { ...m, lens: glass, frame: flat(58, 60, 72), foam: flat(22, 22, 30), band: { spec: 0, f: (u, v) => { const o = mesh().out, k = v > 0.35 && v < 0.68; o[0] = k ? h.trim[0] : 30; o[1] = k ? h.trim[1] : 31; o[2] = k ? h.trim[2] : 40; } } }, lod > 0.7 ? 2 : 1, ch.strapUnder);
     if (ch.chinStrap) { const q = add(add(add(hc, hr, -0.05), hu, -0.15), hz, 0.105); tube(add(add(hc, hr, -0.098), hu, -0.07), q, 0.014, 0.014, m.band, 6); ball(q, 0.021, STEEL, 8); tube(q, add(add(q, hu, -0.08), hz, 0.012), 0.014, 0.016, m.band, 6); }
-    blob(add(hc, hu, 0.03), hr, hu, hz, 0.12, 0.085, 0.134, INKY, 18, 8); shell(add(hc, hu, 0.015), hr, hu, hz, 0.134, 0.146, 0.158, { ...m.helmet, spec: 200 }, Math.round(48 * lod), Math.round(26 * lod));
+    blob(add(hc, hu, 0.03), hr, hu, hz, 0.12, 0.085, 0.134, INKY, 18, 8); shell(add(hc, hu, 0.015), hr, hu, hz, 0.134, 0.146, 0.158, h.matte ? { ...shade(m.helmet, 0.5), spec: 200, matte: true } : { ...m.helmet, spec: 200 }, Math.round(48 * lod), Math.round(26 * lod));
     for (const s of [-1, 1]) { blob(add(add(add(hc, hr, s * 0.118), hu, -0.062), hz, -0.012), hz, hu, hr, 0.052, 0.058, 0.026, INKY, 12, 8); const q = add(add(add(hc, hr, s * 0.126), hu, 0.074), hz, 0.02); blob(q, hz, hu, hr, 0.034, 0.02, 0.012, trim, 8, 6); } // ear pads, side badge
     tube(add(add(hc, hu, 0.128), hz, -0.055), add(add(hc, hu, 0.146), hz, 0.02), 0.016, 0.016, shade(m.helmet, 0.6), 6);
     if (ch.ponytail) { // a plait, swinging a little
@@ -1873,7 +1875,7 @@ function paint(f, pix, glow, dark, { cam = null, side = 1, shine = 0, halo = tru
     if (near(i, i - W, 0.05)) lv -= 1.2; else if (Y > 1 && near(i, i - 2 * W, 0.05)) lv -= 0.7; // shadow under whatever hangs above
     if (M.glow) lv = Math.max(2, lv);
     const back = (j) => near(i, j, 0.045) && id[j] !== id[i], edge = back(i - 1) || back(i + 1) || back(i - W) || back(i + W), seam = !edge && M.line !== false && [i + 1, i + W].some((j) => id[j] && id[j] !== id[i] && MATS[id[j]].line !== false);
-    let c = [col[i * 3], col[i * 3 + 1], col[i * 3 + 2]]; if (seam && !M.glow) lv -= 1; lv = clamp(Math.round(lv), 0, 4); c = tone(c[0], c[1], c[2], lv); if (edge && M.line !== false) c = [c[0] * 0.34 + 4, c[1] * 0.34 + 4, c[2] * 0.4 + 12];
+    let c = [col[i * 3], col[i * 3 + 1], col[i * 3 + 2]]; if (seam && !M.glow) lv -= 1; lv = clamp(Math.round(lv), 0, M.matte && !M.spec ? 3 : 4); c = M.matte ? c.map((q) => q * [0.45, 0.75, 1.1, 1.6, 2.1][lv] + 2) : tone(c[0], c[1], c[2], lv); if (edge && M.line !== false) c = M.matte ? c.map((q) => q * 0.34 + 4) : [c[0] * 0.34 + 4, c[1] * 0.34 + 4, c[2] * 0.4 + 12];
     px[i] = pack(c); const open = (j) => !id[j] || dep[j] > dep[i] + 0.2; // light from behind catches the edges facing it
     if (M.glow && shine && c[0] + c[1] + c[2] > 560) { px[i] = emit(px[i], 0.25); continue; }
     if (open(i + side)) { px[i] = mix(px[i], G, 205); if (shine) px[i] = emit(px[i], shine); } else if (open(i + 2 * side) && lv > 0) px[i] = mix(px[i], G, 80); else if (open(i - W) && X & 1) px[i] = mix(px[i], G, 70);
@@ -1999,9 +2001,38 @@ function cloudBank(i, base, s, off, f, squash = 1) {
   const { w: W, h: H, px } = fb, strip = banks[i % 3], inv = 1 / s, hgt = CH * s * squash, y0 = Math.max(0, Math.round(base - hgt)), iv = 1 / (s * squash);
   for (let y = y0; y < Math.min(H, base); y++) { const row = clamp((y - base + hgt) * iv | 0, 0, CH - 1) * PW, k = y * W; for (let x = 0; x < W; x++) { const v = strip[row + (Math.floor((x - W / 2) * inv + off) & MASK)], a = (v >> 8) * f | 0; if (a > 3) px[k + x] = mix(px[k + x], puffs[v & 255], a); } }
 }
+const SEAS = [[-0.28, -0.44, 0.29, 0.25], [0.22, -0.38, 0.17, 0.16], [0.35, -0.11, 0.21, 0.17], [0.69, -0.31, 0.09, 0.12], [0.6, 0.1, 0.12, 0.17], [0.4, 0.21, 0.09, 0.1], [-0.64, -0.12, 0.21, 0.42], [-0.36, 0.06, 0.24, 0.16], [-0.5, 0.4, 0.12, 0.12], [-0.16, 0.36, 0.2, 0.15], [0.02, -0.79, 0.46, 0.05], [0.06, -0.03, 0.1, 0.08]];
+const RAYED = [[-0.1, 0.71, 0.05, 1.25], [-0.31, -0.14, 0.05, 0.36], [-0.6, -0.13, 0.03, 0.26], [0.74, -0.06, 0.025, 0.22], [-0.66, -0.4, 0.035, 0.2]];
+let disc_ = null;
+/** The moon at a radius of r pixels: cratered, with light falling from the upper left, in a small set of tones. */
+function moonArt(r) {
+  if (disc_?.r === r) return disc_; const n = Math.ceil(r) * 2 + 2, px = new Uint32Array(n * n), R = rng(31), pits = Array.from({ length: 150 }, () => { const a = R() * 6.283, q = Math.sqrt(R()) * 0.97; return [Math.cos(a) * q, Math.sin(a) * q, 0.016 + R() ** 4 * 0.085]; });
+  const tones = [[44, 54, 96], [68, 82, 126], [94, 110, 152], [124, 138, 174], [158, 169, 194], [192, 198, 208], [224, 224, 216]];
+  const light = (u, v) => {
+    const q = u * u + v * v, z = Math.sqrt(Math.max(0.0001, 1 - q)), s = 1 + (1 - z) * 0.35, X = u * s, Y = v * s, n1 = at(N, X * 70 + 90, Y * 70 + 40) - 0.5, n2 = at(N, X * 190 + 20, Y * 190 + 150) - 0.5, wx = u + n1 * 0.3 + n2 * 0.1, wy = v + (at(N, X * 70 + 190, Y * 70 + 140) - 0.5) * 0.3 + (at(N, X * 190 + 120, Y * 190 + 50) - 0.5) * 0.1;
+    let sea = 0; for (const [a, b, w, h] of SEAS) sea += Math.exp(-1.25 * (((wx - a) / w) ** 2 + ((wy - b) / h) ** 2)); sea = smooth(0.2, 0.5, sea) * (0.82 + 0.18 * smooth(0.4, 1, sea)); let l = lerp(0.82, 0.4, sea) + n1 * 0.2 + n2 * (0.24 - sea * 0.1);
+    for (const [a, b, c, far] of RAYED) { const dx = u - a, dy = v - b, d = Math.hypot(dx, dy), g = Math.atan2(dy, dx), spoke = Math.max(0, Math.sin(g * 7 + a * 40) * 0.6 + Math.sin(g * 12 + b * 30) * 0.5); l += Math.exp(-((d / (c * 1.5)) ** 2)) * 0.3 + spoke ** 1.4 * 0.5 * Math.max(0, 1 - d / far) * smooth(c * 0.6, c * 1.8, d); if (d < c * 0.5) l -= 0.26; }
+    for (const [a, b, c] of pits) { const dx = (u - a) / c, dy = (v - b) / c / Math.max(0.35, z), d = dx * dx + dy * dy; if (d < 1.9) { const e = Math.sqrt(d), side = (dx + dy) * 0.7 / (e || 1); l += e < 1 ? side * 0.24 * e - 0.05 : -side * 0.15 * (1.38 - e) * 2.6; } } // sunlit far wall, shaded near wall, a raised rim
+    return l * (0.52 + 0.52 * clamp(z * 0.82 - u * 0.36 - v * 0.34 + 0.18, 0, 1)) + 0.1;
+  };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const cx = x + 0.5 - n / 2, cy = y + 0.5 - n / 2; if (Math.hypot(cx, cy) > r) continue; let l = 0; for (const [i, j] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) { const u = (cx + i) / r, v = (cy + j) / r, k = Math.min(1, 0.998 / Math.max(0.001, Math.hypot(u, v))); l += light(u * k, v * k) / 4; }
+    const t = clamp((l - 0.1) * 7.4, 0, 6), f = t - Math.floor(t), i = Math.min(6, Math.floor(t) + (f > 0.2 + BAYER[(y & 3) * 4 + (x & 3)] / 15 * 0.6 ? 1 : 0)); px[y * n + x] = col(tones[i]);
+  }
+  return (disc_ = { r, n, px });
+}
+/** Moonlight: a bright corona, a wide blue bloom and the faint coloured ring that ice crystals make. */
+function moonGlow(L, sx, sy, r, hor) {
+  const { w: W, px } = fb, far = r * 5.2, a = (1 - L.veil * 0.7) * smooth(0.5, 1, L.moon), ring = r * 3.1;
+  for (let y = Math.max(0, sy - far | 0); y < Math.min(hor, sy + far); y++) for (let x = Math.max(0, sx - far | 0); x < Math.min(W, sx + far); x++) {
+    const d = Math.hypot(x + 0.5 - sx, y + 0.5 - sy), k = y * W + x; if (d >= far || d < r - 1) continue; const g = d / r - 1, e = 1 - d / far, core = Math.exp(-g * 4.5) * 0.42, wide = e * e * 0.3, h = (d - ring) / r, dith = (BAYER[(y & 3) * 4 + (x & 3)] - 7.5) * 0.004, band = Math.exp(-((h / 0.16) ** 2)) * 0.2, f = Math.max(0, core + wide + dith) * a, o = px[k], q = band * a;
+    const R = (o & 255) + (232 - (o & 255)) * core * a + 62 * wide * a * 1.4 + q * (150 - h * 420), G = ((o >> 8) & 255) + (242 - ((o >> 8) & 255)) * core * a + 112 * wide * a * 1.4 + q * 150, B = ((o >> 16) & 255) + (255 - ((o >> 16) & 255)) * core * a + 190 * wide * a * 1.4 + q * (170 + h * 420);
+    px[k] = emit(rgb(clamp(R + dith * 300, 0, 255) | 0, clamp(G + dith * 300, 0, 255) | 0, clamp(B + dith * 300, 0, 255) | 0), Math.min(0.08, f * 0.09));
+  }
+}
 /** Sky, stars, sun or moon. Only redrawn when something in it has moved. */
 function heavens(L, hor, base) {
-  const { w: W, h: H, px } = fb, sx = W * L.sx, sy = hor * L.sy, big = Math.min(W, H), R = big * (0.62 + L.big * 0.3), disc = big * (0.026 + L.big * 0.05), sun = col(L.sun), gl = col(L.glow);
+  const { w: W, h: H, px } = fb, sx = W * L.sx, sy = hor * L.sy, big = Math.min(W, H), R = big * (0.62 + L.big * 0.3), lunar = L.moon > 0.5, disc = lunar ? Math.round(big * 0.084) : big * (0.026 + L.big * 0.05), sun = col(L.sun), gl = col(L.glow);
   for (let y = 0; y < H; y++) {
     const q = clamp(y / hor, 0, 1), c = y < hor ? (q < 0.55 ? mixA(L.top, L.mid, (q / 0.55) ** 1.15) : mixA(L.mid, L.low, ((q - 0.55) / 0.45) ** 1.1)) : mixA(L.low, L.fog, clamp((y - hor) / Math.max(1, base - hor), 0, 1)), A = col(c), gy = Math.exp(-(((y - Math.max(sy, hor * 0.82)) / (hor * 0.3)) ** 2));
     for (let x = 0; x < W; x++) { const d = (x - sx) / (W * 0.46), f = gy * (0.22 + 0.62 * Math.exp(-d * d)) * 215 + (BAYER[(y & 3) * 4 + (x & 3)] - 7.5) * 0.9; px[y * W + x] = f > 1 ? mix(A, gl, f | 0) : A; }
@@ -2015,13 +2046,14 @@ function heavens(L, hor, base) {
     const a = Math.abs(Math.sin(i * 127.1)) * 9301 % 1, b = Math.abs(Math.sin(i * 311.7)) * 4973 % 1, milky = i > 190, x = a * W | 0, y = (milky ? clamp(0.1 + a * 0.5 + (b - 0.5) * 0.3 * (1 - Math.abs(b - 0.5)), 0, 1) * hor * 0.9 : b * b * hor * 0.9) | 0, f = L.stars * (1 - y / hor) * (milky ? 60 + (i % 5) * 22 : 120 + (i % 5) * 34), k = y * W + x, c = [rgb(255, 255, 255), rgb(190, 214, 255), rgb(255, 230, 200)][i % 3];
     if (y < H) { px[k] = mix(px[k], c, Math.min(256, f) | 0); if (!milky && i % 9 === 0) { px[k] = emit(c, 0.5 * L.stars); for (const j of [k - 1, k + 1, k - W, k + W]) if (j >= 0) px[j] = mix(px[j], c, 90 * L.stars | 0); } }
   }
+  if (lunar) {
+    moonGlow(L, sx, sy, disc, hor); const m = moonArt(disc), x0 = Math.round(sx - m.n / 2), y0 = Math.round(sy - m.n / 2), a = smooth(0.5, 0.75, L.moon) * 256 | 0;
+    for (let j = 0; j < m.n; j++) for (let i = 0; i < m.n; i++) { const c = m.px[j * m.n + i], X = x0 + i, Y = y0 + j, k = Y * W + X; if (c && X >= 0 && X < W && Y >= 0 && Y < hor) px[k] = emit(mix(px[k], c, a), 0.015 * (1 - L.veil * 0.6)); } return;
+  }
   for (let y = Math.max(0, sy - R | 0); y < Math.min(hor, sy + R); y++) for (let x = Math.max(0, sx - R | 0); x < Math.min(W, sx + R); x++) {
     const r = Math.hypot(x - sx, y - sy), d = 1 - r / R, k = y * W + x; if (d <= 0) continue;
-    px[k] = emit(mix(px[k], sun, d * d * d * 225 | 0), d ** 6 * (L.moon > 0.5 ? 0.05 : 0.2) * (1 - L.veil)); if (r >= disc) continue;
-    if (L.moon > 0.5) { // full moon with grey seas and a few rayed craters
-      const u = (x - sx) / disc, v = (y - sy) / disc, n = at(N, u * 60 + 90, v * 60 + 40), sea = smooth(0.4, 0.3, Math.hypot(u + 0.3, v + 0.25)) + smooth(0.3, 0.2, Math.hypot(u - 0.28, v + 0.1)) + smooth(0.33, 0.23, Math.hypot(u + 0.05, v - 0.42)) + smooth(0.17, 0.1, Math.hypot(u - 0.5, v - 0.4)), z = Math.sqrt(Math.max(0, 1 - u * u - v * v));
-      px[k] = emit(mix(sun, rgb(150, 164, 200), clamp(sea * 110 + (n - 0.45) * 150 + (1 - z) * 90, 0, 220) | 0), 0.13 * (1 - L.veil * 0.6));
-    } else if (L.big > 0.02) px[k] = emit(mix(sun, rgb(255, 255, 250), (1 - r / disc) * 256 | 0), 0.8);
+    px[k] = emit(mix(px[k], sun, d * d * d * 225 | 0), d ** 6 * 0.2 * (1 - L.veil)); if (r >= disc) continue;
+    if (L.big > 0.02) px[k] = emit(mix(sun, rgb(255, 255, 250), (1 - r / disc) * 256 | 0), 0.8);
   }
 }
 let key = '', cache = null;
@@ -2029,9 +2061,9 @@ let key = '', cache = null;
 function aurora(L, hor, t) {
   const { w: W, px } = fb, A = L.aurora;
   for (let c = 0; c < 3; c++) for (let x = 0; x < W; x += 2) {
-    const u = x / W, fold = Math.sin(u * 5.2 + c * 2.1 + t * 0.11) * 0.13 + Math.sin(u * 11 - t * 0.17 + c) * 0.05, hem = hor * (0.5 + c * 0.12 + fold), n = at(N, (u + fold * 1.4) * 150 + t * 1.6 + c * 70, c * 50 + t * 0.7), ray = 0.35 + 0.65 * smooth(0.34, 0.7, at(N, (u + fold * 2) * 520 + t * 2.5, c * 90)), b = smooth(0.34, 0.66, n) * ray * A * (1 - c * 0.2) * Math.min(1, 0.4 + Math.abs(u - L.sx) * 2); if (b < 0.02) continue;
-    const len = hor * (0.3 + n * 0.36), y0 = Math.max(0, hem - len | 0), y1 = Math.min(ridgeTop[x], hem + 3 | 0);
-    for (let y = y0; y < y1; y++) { const q = (hem - y) / len, f = b * (q < 0 ? 0.4 : Math.max(0, 1 - q) ** 1.7) * (y & 1 ? 1 : 0.92); if (f < 0.02) continue; const r = lerp(40, 190, q * q), g = lerp(255, 60, Math.max(0, q) ** 0.8), l = lerp(150, 230, q); for (let i = 0; i < 2 && x + i < W; i++) { if (y >= ridgeTop[x + i]) continue; const k = y * W + x + i, o = px[k]; px[k] = emit(rgb(Math.min(255, (o & 255) + r * f * 0.75) | 0, Math.min(255, ((o >> 8) & 255) + g * f * 0.75) | 0, Math.min(255, ((o >> 16) & 255) + l * f * 0.75) | 0), f * 0.2); } }
+    const u = x / W, fold = Math.sin(u * 5.2 + c * 2.1 + t * 0.11) * 0.13 + Math.sin(u * 11 - t * 0.17 + c) * 0.05, hem = hor * (0.5 + c * 0.12 + fold), n = at(N, (u + fold * 1.4) * 150 + t * 1.6 + c * 70, c * 50 + t * 0.7), ray = 0.15 + 0.85 * smooth(0.34, 0.7, at(N, (u + fold * 2) * 520 + t * 2.5, c * 90)), b = smooth(0.34, 0.66, n) * ray * A * (1 - c * 0.2) * smooth(0.06, 0.4, Math.abs(u - L.sx)); if (b < 0.02) continue;
+    const len = hor * (0.3 + n * 0.36), y0 = Math.max(0, hem - len | 0), y1 = Math.min(ridgeTop[x], hem + len * 0.22 | 0);
+    for (let y = y0; y < y1; y++) { const q = (hem - y) / len, f = b * (q < 0 ? Math.max(0, 1 + q / 0.22) ** 2 : Math.max(0, 1 - q) ** 1.7) * (y & 1 ? 1 : 0.92); if (f < 0.02) continue; const r = lerp(40, 190, q * q), g = lerp(255, 60, Math.max(0, q) ** 0.8), l = lerp(150, 230, q); for (let i = 0; i < 2 && x + i < W; i++) { if (y >= ridgeTop[x + i]) continue; const k = y * W + x + i, o = px[k]; px[k] = emit(rgb(Math.min(255, (o & 255) + r * f * 0.75) | 0, Math.min(255, ((o >> 8) & 255) + g * f * 0.75) | 0, Math.min(255, ((o >> 16) & 255) + l * f * 0.75) | 0), f * 0.2); } }
   }
 }
 function comet(hor, t, a) { // a shooting star every so often
@@ -2163,7 +2195,7 @@ const DAWN = { ...CLEAR, top: [22, 34, 108], mid: [150, 84, 168], low: [255, 164
 const LOOKS = [
   { ...CLEAR, top: [8, 62, 186], mid: [44, 134, 238], low: [160, 222, 255], glow: [255, 252, 226], fog: [214, 234, 252], lit: [255, 252, 244], dim: [112, 152, 220], sun: [255, 252, 232], sx: 0.2, sy: 0.34, big: 0.12, cumulus: 1, hi: [0.95, 0.97, 1], lo: [0.76, 0.88, 1.1], cast: 0.95, ink: 0.72, rays: 0.55, flare: 0.75, path: 0.6 }, // daytime
   { ...CLEAR, top: [44, 26, 110], mid: [182, 54, 122], low: [255, 132, 66], glow: [255, 210, 100], fog: [250, 158, 122], lit: [255, 170, 112], dim: [92, 58, 142], sun: [255, 222, 130], sx: 0.34, sy: 0.46, big: 0.8, stars: 0.3, cirrus: 1, hi: [1.05, 0.82, 0.7], lo: [0.56, 0.44, 0.88], cast: 2.4, ink: 0.85, rays: 1, flare: 0.9, path: 1 }, // dusk
-  { ...CLEAR, top: [4, 8, 40], mid: [14, 34, 104], low: [54, 108, 196], glow: [110, 170, 246], fog: [78, 122, 200], lit: [176, 204, 255], dim: [26, 44, 112], sun: [250, 250, 238], sx: 0.8, sy: 0.36, big: 0.55, moon: 1, stars: 1, aurora: 1, night: 1, cirrus: 0.15, view: 0.85, veil: 0.08, hi: [0.64, 0.78, 1.1], lo: [0.24, 0.32, 0.7], cast: 1.25, ink: 0.8, rays: 0.4, flare: 0.25, path: 0.9 }, // full moon
+  { ...CLEAR, top: [4, 8, 40], mid: [14, 34, 104], low: [54, 108, 196], glow: [110, 170, 246], fog: [78, 122, 200], lit: [176, 204, 255], dim: [26, 44, 112], sun: [250, 250, 238], sx: 0.8, sy: 0.36, big: 0.55, moon: 1, stars: 1, aurora: 1, night: 1, clouds: 0.3, cirrus: 0.1, view: 0.85, veil: 0.08, hi: [0.64, 0.78, 1.1], lo: [0.24, 0.32, 0.7], cast: 1.25, ink: 0.8, rays: 0.4, flare: 0.25, path: 0.9 }, // full moon
   { ...CLEAR, top: [10, 14, 38], mid: [30, 42, 84], low: [70, 90, 140], glow: [104, 124, 172], fog: [92, 110, 154], lit: [140, 158, 204], dim: [34, 44, 88], sun: [236, 238, 232], sx: 0.8, sy: 0.36, big: 0.55, moon: 1, stars: 0.15, aurora: 0.12, night: 1, cirrus: 0, view: 0.5, veil: 0.8, clouds: 1, snow: 1, hi: [0.56, 0.64, 0.86], lo: [0.27, 0.33, 0.58], cast: 1.2, ink: 0.35, rays: 0.25, flare: 0, path: 0.3 }, // cloud across the moon, snowing
 ];
 const BLIZZARD = { ...LOOKS[3], top: [16, 22, 48], mid: [38, 48, 86], low: [74, 90, 132], fog: [94, 110, 150], stars: 0, aurora: 0, view: 0.36, veil: 0.96, storm: 1, ink: 0.12, rays: 0, path: 0, hi: [0.52, 0.59, 0.78], lo: [0.28, 0.34, 0.56] };
