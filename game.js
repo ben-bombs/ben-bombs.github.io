@@ -1599,6 +1599,8 @@ const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', chinStrap: tru
     stats: { top: 4, trick: 5, turn: 6, jump: 10 }, skill: { id: 'angel', name: 'SNOW ANGEL', text: 'GROWS WINGS OF ICE AND GLIDES OVER EVERYTHING FOR A FEW SECONDS.' } },
   { name: 'LUKE', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1, skin: LUKE, size: 0.985, bulk: 1.03, long: true, straightSleeves: 0.098, softHood: true, hood: 1.1,
     stats: { top: 5, trick: 6, turn: 7, jump: 7 }, skill: { id: 'kami', name: 'KAMIKAZE', text: 'WHEEEE!' } },
+  { name: 'LINDSAY', unlocked: false, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.97, size: 0.955, bulk: 0.95, shoulders: 0.89, straightSleeves: 0.094, ponytail: { len: 0.8, out: 0.02, loose: true, sweep: 1 }, hood: 1.1,
+    skin: { helmet: solid(40, 40, 46), mask: solid(20, 20, 24, 0.1) } },
   ...['mohawk', 'cowboy', 'bunny', 'horns', 'afro', 'cap'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [0.92, 1.08, 0.94, 1.16, 1, 1.05][i] }))];
 
 /** Two-bone IK: elbow/knee position bending toward pole. */
@@ -1969,9 +1971,12 @@ const HERO = {
   DALLIN: { glow: [176, 180, 194], matte: true, free: [-0.44, 0.83, 0.12], fist: 'fist', body: 'std', head: -0.14, tip: -0.03, boot: [30, 30, 33], sole: [15, 15, 17], lace: [62, 62, 67], pants: [23, 23, 26], trim: [40, 40, 44], pop: [40, 40, 44] },
   JAMAY: { glow: [204, 120, 255], free: [-0.235, 0.9, 0.12], fist: 'hip', body: 'baggy', head: 0.2, tip: 0.09, boot: [74, 62, 92], sole: [232, 232, 240], lace: [190, 140, 255], pants: [228, 230, 242], trim: [168, 120, 240], pop: [168, 120, 240] },
   CIARA: { glow: [188, 240, 255], free: [-0.46, 1.6, 0.1], fist: 'wave', body: 'std', head: -0.18, tip: -0.08, boot: [58, 60, 74], sole: [240, 240, 244], lace: [130, 214, 255], pants: [52, 56, 76], trim: [108, 200, 244], pop: [108, 200, 244] },
+  LINDSAY: { glow: [96, 118, 170], free: [-0.27, 0.93, 0.06], fist: 'hip', body: 'std', head: 0.14, tip: 0.05, boot: [60, 60, 70], sole: [230, 230, 236], lace: [200, 200, 210], pants: [60, 62, 74], trim: [200, 200, 210], pop: [200, 200, 210] }, // still locked: only her outline shows
   LUKE: { glow: [255, 142, 52], free: [-0.4, 1.83, 0.04], fist: 'fist', body: 'long', head: 0.1, tip: 0.06, boot: [40, 41, 50], sole: [120, 92, 62], lace: [255, 142, 52], pants: [44, 46, 58], trim: [255, 142, 52], pop: [214, 168, 80] },
 };
 
+/** Does this rider have a body of their own yet? */
+const known = (ch) => !!HERO[ch.name];
 /** How a rider stands when showing off: board in one hand, the other doing their own thing. sway, -1 to 1, has them losing their balance to one side. */
 function heroPose(ch, sway = 0) {
   const h = HERO[ch.name], L = norm([-0.03 + Math.min(0, sway) * 0.18, 1, 0.03]), N = norm([-0.12, 0, -1]), d = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
@@ -2081,9 +2086,17 @@ function hero(ch, t, pose = heroPose(ch)) {
     blob(add(hc, hu, 0.03), hr, hu, hz, 0.12, 0.085, 0.134, INKY, 18, 8); shell(add(hc, hu, 0.015), hr, hu, hz, 0.134, 0.146, 0.158, h.matte ? { ...shade(m.helmet, 0.5), spec: 200, matte: true } : { ...m.helmet, spec: 200 }, Math.round(48 * lod), Math.round(26 * lod));
     for (const s of [-1, 1]) { blob(add(add(add(hc, hr, s * 0.118), hu, -0.062), hz, -0.012), hz, hu, hr, 0.052, 0.058, 0.026, INKY, 12, 8); const q = add(add(add(hc, hr, s * 0.126), hu, 0.074), hz, 0.02); blob(q, hz, hu, hr, 0.034, 0.02, 0.012, trim, 8, 6); } // ear pads, side badge
     tube(add(add(hc, hu, 0.128), hz, -0.055), add(add(hc, hu, 0.146), hz, 0.02), 0.016, 0.016, shade(m.helmet, 0.6), 6);
-    if (ch.ponytail) { // a plait, swinging a little
-      const n = name === 'JAMAY' ? 9 : 7; let q = add(add(hc, hz, -0.12), hu, -0.085); ball(q, 0.04, trim, 8); for (let i = 0; i < n; i++) { const k = i / n, fly = pose.fly || 0, nx = add(add(add(q, hu, -0.043 + fly * 0.03), hz, i < 2 ? -0.03 : -0.004 - fly * 0.036), hr, Math.sin(t * (show ? 2.7 : 11) - i * 0.5) * (0.004 + fly * 0.004) * i), r = lerp(0.05, 0.026, k), c = flat(...(name === 'JAMAY' ? [112, 80, 58] : [226, 184, 112]).map((c) => c * (i % 2 ? 1.1 : 0.94)), { line: false }); for (const s of [-1, 1]) blob(add(nx, hr, s * r * 0.45), norm(add(hr, hu, s * 0.6)), hu, hz, r * 0.85, r * 0.95, r * 0.8, c, 8, 6); q = nx; }
-      blob(add(q, hu, -0.04), hr, hu, hz, 0.026, 0.05, 0.024, flat(...(name === 'JAMAY' ? [150, 112, 80] : [244, 212, 148])), 8, 6); ball(q, 0.024, trim, 6);
+    if (ch.ponytail) { // gathered under the helmet, swinging a little: a tight braid, or loose in a ponytail
+      const hairs = { JAMAY: [112, 80, 58], CIARA: [226, 184, 112], LINDSAY: [84, 54, 36] }[name], braid = !ch.ponytail.loose, n = braid ? (name === 'JAMAY' ? 13 : 10) : 5, fly = pose.fly || 0, side = ch.ponytail.sweep || 0; let q = add(add(hc, hz, -0.125), hu, -0.08); const root = q;
+      for (let i = 0; i < n; i++) {
+        const k = i / n, sway = Math.sin(t * (show ? 2.7 : 11) - i * (braid ? 0.35 : 0.5)) * (0.003 + fly * 0.003) * i, drop = braid ? 0.031 : 0.042;
+        const nx = add(add(add(q, hu, -drop * (1 - side * (1.05 - k * 0.75)) + fly * 0.022 + side * Math.sin(t * 2.7 - i * 0.6) * 0.005), hz, (i < 2 ? -0.02 : -0.003) - fly * (braid ? 0.026 : 0.034)), hr, sway - side * 0.05);
+        const c = flat(...hairs.map((v) => v * (i % 2 ? 1.16 : 0.9)), { line: false });
+        if (braid) { const r = lerp(0.036, 0.021, k), s = i % 2 ? 1 : -1; blob(add(nx, hr, s * r * 0.3), norm(add(hr, hu, s * 0.75)), norm(add(hu, hr, -s * 0.75)), hz, r * 1.05, r * 0.62, r * 0.95, c, 8, 6); blob(add(nx, hu, 0.012), hr, hu, hz, r * 0.8, r * 0.9, r * 0.8, flat(...hairs, { line: false }), 8, 6); }
+        else { const w = 0.03 + 0.034 * Math.sin(Math.min(1, k * 1.5 + 0.2) * 2.2); tube(q, nx, i ? 0.03 + 0.034 * Math.sin(Math.min(1, (k - 1 / n) * 1.5 + 0.2) * 2.2) : 0.034, w, flat(...hairs, { line: false }), 10); }
+        q = nx;
+      }
+      const tip = flat(...hairs.map((v) => Math.min(255, v * 1.2))); if (braid) ball(q, 0.023, trim, 8); blob(add(add(q, hu, (braid ? -0.036 : -0.04) * (1 - side * 0.4)), hr, side * -0.035), norm(add(hr, hu, side * -0.9)), norm(add(hu, hr, side * 0.9)), hz, braid ? 0.02 : 0.034, braid ? 0.036 : 0.07, braid ? 0.018 : 0.03, tip, 8, 6); ball(root, 0.038, trim, 8);
     }
   });
 
@@ -2200,12 +2213,12 @@ function showcase(ch, x, y, f, yaw, t = 0, { down = 0, white = false, sway = 0 }
   const h = HERO[ch.name], glow = h ? h.glow : [96, 118, 170], v = down ? 0 : Math.round(clamp(sway, -1, 1) * 5) / 5, n = v ? wrap(yaw / (4 * Math.PI) * FRAMES, FRAMES / 2) * 2 : wrap(yaw / (2 * Math.PI) * FRAMES, FRAMES), b = down || v || !h ? 0 : wrap(t * 2.7 / (2 * Math.PI) * BREATHS, BREATHS), d = Math.round(down * 12) / 12, key = `${ch.name} ${f.toFixed(1)} ${n} ${b} ${d} ${v}${white ? 'w' : ''}`; let a = reel.get(key);
   if (!a) {
     if (reel.size > 700) reel.clear(); turn = n / FRAMES * 2 * Math.PI; style.plaid = 1.75; style.line = 1.9; style.grain = 0; const s = (ch.size || 1) * (h ? 1 : 0.84), q = d ? fallen(h ? ch : { name: 'BEN' }, turn, s, d) : null;
-    begin(q ? q.body : { yaw: turn, s, com: 0, lean: h ? 0 : v * 0.14 }); if (h) hero(ch, b / BREATHS * 2 * Math.PI / 2.7, q ? q.pose : heroPose(ch, v)); else rider(POWER, ch, {}, 2); a = paint(f, 2, glow, !h); if (white) a = { ...a, px: a.px.map((c) => (c >>> 24 < 128 ? c : 0xffffffff)) }; reel.set(key, a);
+    begin(q ? q.body : { yaw: turn, s, com: 0, lean: h ? 0 : v * 0.14 }); if (h) hero(ch, b / BREATHS * 2 * Math.PI / 2.7, q ? q.pose : heroPose(ch, v)); else rider(POWER, ch, {}, 2); a = paint(f, 2, glow, !ch.unlocked); if (white) a = { ...a, px: a.px.map((c) => (c >>> 24 < 128 ? c : 0xffffffff)) }; reel.set(key, a);
   }
   stage(x, y, f, t, glow, false); blit(a, x, y - 2, 2); stage(x, y, f, t, glow, true);
 }
 
-return { heroPose, riding, figure, put, portrait, clips, showcase };
+return { known, heroPose, riding, figure, put, portrait, clips, showcase };
 })();
 const m24 = (() => {
 
@@ -2370,7 +2383,7 @@ const { summit } = m2;
 const { MPH, hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m4;
 const { SPR } = m20;
 const { STAND, TPOSE, ridePose, lerpPose, goofy, wings, CHARACTERS } = m21;
-const { figure, put, heroPose, riding } = m23;
+const { figure, put, heroPose, riding, known } = m23;
 const { rear } = m26;
 const { vista, ridgeTop } = m8;
 const { text, tiny, tinyW, WHITE, GOLD, RED } = m17;
@@ -2615,7 +2628,7 @@ function speech() {
 let still = { key: '', a: null }; // the title pose is redrawn 12 times a second, like a sprite
 function player(cam, g, o) {
   const p = g.p, k = cam.f / (p.z - cam.z), gy = cam.gy + (cam.y - hill(p.z)) * k, up = p.y - hill(p.z), X = cam.cx + (p.x - cam.x) * k;
-  const ch = CHARACTERS[o.char], bl = o.pose, s = 1.08 * (ch.size || 1), star = ch.unlocked;
+  const ch = CHARACTERS[o.char], bl = o.pose, s = 1.08 * (ch.size || 1), star = known(ch);
   const rp = g.ramp, pitch = bl * (Math.atan(hill(p.z - 0.5) - hill(p.z + 0.5)) - (rp ? Math.atan(rp.h / rp.l * 1.35 * ((p.z - rp.z) / rp.l) ** 0.35) : 0)); // board follows the snow
   const popT = p.air ? clamp(p.airT / 0.42, 0, 1) : 1, pop = p.pop * 0.5 * Math.sin(popT * Math.PI); // nose dips for a nollie, lifts for an ollie
   let tr, pose;
@@ -2635,7 +2648,7 @@ function player(cam, g, o) {
   if (o.tee) { pose = riding(TPOSE); tr.lean = 0; } pose.fly = bl * clamp(p.v / 30, 0, 1) + (1 - bl) * 0.2;
   const title = bl === 0, beat = title ? Math.floor(o.t * 12) / 12 : g.t, key = title ? [o.char, beat, cam.x.toFixed(4), cam.cx, cam.gy, cam.f, fb.w, fb.h, lightKey].join() : '';
   let a = title && key === still.key ? still.a : null;
-  if (!a) a = figure(cam, ch, tr, pose, beat, { rim: mix(col(L.glow), rgb(255, 255, 255), L.night > 0.5 ? 60 : 100), side: L.sx > 0.5 ? 1 : -1, shine: 0.05 + L.night * 0.07 }, { wind: beat * (title ? 5 : 8 + p.v * 0.35), dark: !star, more: g.skill === 'angel' && g.on > 0 ? () => wings(pose, smooth(4.5, 4.1, g.on) * smooth(0, 0.3, g.on), g.t, clamp(p.vx / 12, -1, 1)) : null });
+  if (!a) a = figure(cam, ch, tr, pose, beat, { rim: mix(col(L.glow), rgb(255, 255, 255), L.night > 0.5 ? 60 : 100), side: L.sx > 0.5 ? 1 : -1, shine: 0.05 + L.night * 0.07 }, { wind: beat * (title ? 5 : 8 + p.v * 0.35), dark: !ch.unlocked, more: g.skill === 'angel' && g.on > 0 ? () => wings(pose, smooth(4.5, 4.1, g.on) * smooth(0, 0.3, g.on), g.t, clamp(p.vx / 12, -1, 1)) : null });
   if (title) still = { key, a }; if (!a) return;
   if (bl > 0.3) shadow(X, gy, 0.62 * k / (1 + up * 0.14), 0.17 * k / (1 + up * 0.14), rgb(52, 80, 160), 170 / (1 + up * 0.3)); // where you would land
   const feet = cam.gy + (cam.y - p.y) * k, snow = bare.px.length === fb.px.length && L.snow > 0; if (L.ink > 0.02) cast(cam, p.x, p.z, 1.1, 2.1, Math.max(0, up), (u, h) => { const x = X + u * k - a.ox | 0, y = feet - h * k - a.oy | 0; return x >= 0 && x < a.W && y >= 0 && y < a.H && a.px[y * a.W + x]; }, (i, f) => { const q = mix(fb.px[i], rgb(56, 82, 178), f); fb.px[i] = q; if (snow) bare.px[i] = q; });
@@ -2968,7 +2981,7 @@ function drawLogo() {
 /** The arrows sit clear of the longest name on the roster, so they never move while browsing. */
 function picker(W, y) {
   const longest = (k) => Math.max(...CHARACTERS.map((c) => textW(c.name, k))) / 2 + 24, k = longest(2) + 12 > W / 2 ? 1 : 2, off = Math.ceil(longest(k));
-  return { k, off, y: W / 2 - off - 8 < 12 + textW('CREDITS') ? y - 26 : y }; // no room beside CREDITS and the gear: go above them
+  return { k, off, y: W / 2 - off - 16 < 22 + textW('CREDITS') ? y - 26 : y }; // no room beside CREDITS and the gear: go above them
 }
 function wrap(s, n) { if (s.includes('\n')) return s.split('\n').flatMap((l) => wrap(l, n)); const out = ['']; for (const w of s.split(' ')) { const l = out[out.length - 1]; if (l && l.length + w.length + 1 > n) out.push(w); else out[out.length - 1] = l ? l + ' ' + w : w; } return out; }
 /** How to set off a rider's skill on this device. */
