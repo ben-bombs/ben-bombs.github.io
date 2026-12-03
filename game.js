@@ -643,7 +643,7 @@ function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
     goofy: !!who.goofy, voice: who.voice || 1, oof: who.oof || 'grunt',
     r: rng(seed), tr: rng(seed ^ 0x5bd1e995), lanes: [], grow: 0, t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, peak: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, flew: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
-    gap: 34, score: 0, far: 0, clean: 0, tricks: 0, trickPts: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
+    gap: 34, score: 0, far: 0, clean: 0, frost: 0, tricks: 0, trickPts: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
   };
   spawn(g);
   return g;
@@ -830,10 +830,12 @@ function useSkill(g, launch) {
 }
 function skills(g, dt) {
   const p = g.p, def = SKILLS[g.skill]; if (!def) return;
+  g.frost = clamp(g.frost + dt * (using(g, 'angel') ? 1.5 : -1.2), 0, 1); // ice on the edges of the screen creeps in and melts away
   if (g.on > 0) {
     g.on = Math.max(0, g.on - dt); if (g.skill === 'angel' && !p.air) g.on = 0;
     if (!g.on) g.cd = def.cd;
-    if (Math.random() < dt * 70) burst(g, p.x + (g.skill === 'angel' ? (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 0.7) : (Math.random() - 0.5) * 0.8), p.y + (g.skill === 'angel' ? 1 + Math.random() * 1.2 : 0.1), p.z - 0.3, 1, 2, g.skill === 'kami' ? 2.5 : 1.5, { show: any(GOLDEN), angel: rgb(170, 224, 255), kami: any(FLAME) }[g.skill]);
+    if (Math.random() < dt * 70) burst(g, p.x + (g.skill === 'angel' ? (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 0.7) : (Math.random() - 0.5) * 0.8), p.y + (g.skill === 'angel' ? 1 + Math.random() * 1.2 : 0.1), p.z - 0.3, 1, 2, g.skill === 'kami' ? 2.5 : 1.5, { show: any(ICE), angel: any(ICE.slice(0, 3)), kami: any(FLAME) }[g.skill]);
+    if (g.skill === 'angel' && g.parts.length) { const q = g.parts[g.parts.length - 1]; if (!q.t) q.r = Math.min(q.r, 0.05 + Math.random() * 0.05); } // fine frost, not clouds
   } else g.cd = Math.max(0, g.cd - dt);
   if (p.wipe <= 0) charge(g, dt * Math.min(1.1, p.v * MPH / 100) / def.fill);
   g.slide *= Math.exp(-6 * dt);
@@ -854,7 +856,7 @@ function skills(g, dt) {
     else { o.gone = true; burst(g, o.x, hill(o.z) + 1, o.z, 7, 7, 7); if (o.type !== 'fence') burst(g, o.x, hill(o.z) + 1, o.z, 5, 7, 6, o.type === 'log' ? rgb(130, 88, 54) : rgb(48, 104, 66)); }
   }
 }
-const GOLDEN = [rgb(255, 238, 150), rgb(255, 208, 60), rgb(250, 180, 30), rgb(255, 222, 96), rgb(236, 162, 20)], FLAME = [rgb(255, 70, 20), rgb(255, 130, 24), rgb(255, 206, 70)];
+const ICE = [rgb(226, 246, 255), rgb(160, 220, 255), rgb(96, 182, 255), rgb(52, 136, 240), rgb(34, 92, 206)], FLAME = [rgb(255, 70, 20), rgb(255, 130, 24), rgb(255, 206, 70)];
 
 function tick(g, dt) {
   const p = g.p; g.t += dt;
@@ -1349,14 +1351,31 @@ function lerpPose(a, b, t) {
   for (const k in a) o[k] = typeof a[k] === 'number' ? lerp(a[k], b[k], t) : mixv(a[k], b[k], t);
   return o;
 }
-
-const ice = { spec: 160, f: (u, v) => { const k = 0.5 + 0.5 * v; set(150 + 90 * k, 206 + 46 * k, 255); } };
-/** Feathered wings of ice on the rider's back. spread 0..1 unfolds them, beat -1..1 flaps. */
-function wings(p, spread, beat) {
-  const root = add(p.neck, [0, -0.16, -0.17]), back = [0, 0, -1];
-  for (const s of [-1, 1]) for (let i = 0; i < 8; i++) {
-    const q = i / 7, a = lerp(-1.2, lerp(0.95, -0.75, q) + beat * 0.3 * (1 - q * 0.4), spread), len = lerp(1.75, 0.65, q ** 1.3) * (0.35 + 0.65 * spread), D = norm([s * Math.cos(a), Math.sin(a), -0.22]), X = norm(cross(D, back));
-    blob(add(add(root, [s * 0.07, -0.02 * i, -0.012 * i]), D, len / 2), X, D, cross(X, D), 0.13 - q * 0.03, len / 2, 0.03, ice, 8, 8);
+const feather = (deep) => ({ spec: 60, f: (u, v) => {
+  if (u > 0.5) return set(74 + deep * 40, 128 + deep * 40, 214 + deep * 20);
+  const k = clamp(v * v * 0.9 + deep * 0.55 + (grain(u * 0.1, v * 0.12) > 0.8 * style.grain ? 0.16 : 0), 0, 1); set(lerp(122, 246, k), lerp(180, 252, k), lerp(240, 255, k));
+} });
+const QUILLS = [[16, 0.96, 0.088, 0, feather(0)], [12, 0.5, 0.08, 0.035, feather(0.45)], [10, 0.25, 0.07, 0.06, feather(1)]], rime = solid(236, 247, 255, 0.05, 60); // rows: how many, length, half width, how far back, look
+/**
+ * Angel wings of frost. An arched bone carries three overlapping rows of feathers, longest at the wingtip.
+ * spread 0..1 unfolds them. Air rushing underneath lifts the tips and sends ripples through every feather. bank tips the wings into a turn.
+ */
+function wings(p, spread, t, bank = 0) {
+  const root = add(p.neck, [0, -0.17, -0.15]), gust = 0.65 + 0.35 * Math.sin(t * 3.1) * Math.sin(t * 1.7 + 1), B = [[0.06, 0], [0.24, 0.74], [0.8, 0.8], [1.08, 0.4]], fold = [[0.06, 0], [0.12, 0.34], [0.26, 0.4], [0.3, -0.06]];
+  for (const s of [-1, 1]) {
+    const flex = Math.sin(t * 4.3) * 0.07 + Math.sin(t * 19 + s) * 0.03 * gust - s * bank * 0.16;
+    const bone = (q) => { const w = [(1 - q) ** 3, 3 * q * (1 - q) ** 2, 3 * q * q * (1 - q), q ** 3]; let x = 0, y = 0; B.forEach((b, i) => { x += w[i] * lerp(fold[i][0], b[0], spread); y += w[i] * lerp(fold[i][1], b[1], spread); }); return [s * x, y + q * q * flex, -0.05 * Math.sin(q * 3)]; };
+    QUILLS.forEach(([n, size, half, back, mat], row) => {
+      for (let i = 0; i < n; i++) {
+        const q = lerp(0.07, 1, i / (n - 1)), o = add(root, bone(q)), ph = t * 27 - i * 0.75 + s * 0.6 + row, shake = (Math.sin(ph) + 0.5 * Math.sin(ph * 1.63 + i)) * gust * (0.08 + 0.09 * q) * (row ? 0.6 : 1);
+        const a = lerp(-1.5, lerp(-1.66, 0.2, q ** 1.35) + flex * 0.8, spread), len = size * lerp(0.56, 1, Math.min(1, q * 1.15)) * (q > 0.93 ? 0.9 : 1) * lerp(0.6, 1, spread);
+        sheet((v, w) => { // each feather bends more toward its tip, where the air catches it
+          const c = a + shake * v + (0.1 + gust * 0.07) * v * v, D = [s * Math.cos(c), Math.sin(c), 0], X = [s * Math.sin(c), -Math.cos(c), 0], u = w * 2 - 1, r = half * Math.min(1, 0.45 + v * 2.4) * Math.sqrt(1 - v ** 4 * 0.98);
+          return { p: add(add(add(o, D, len * v), X, u * r), [0, 0, -1], back + 0.016 * (i % 2) - v * v * 0.16 + shake * v), n: norm([X[0] * u * 0.35, 0.55 - shake * 3 * v, -1]), u, v };
+        }, 7, 2, mat);
+      }
+    });
+    for (let i = 0; i < 8; i++) tube(add(root, add(bone(i / 8), [0, 0, -0.075])), add(root, add(bone((i + 1) / 8), [0, 0, -0.075])), 0.052 - i * 0.004, 0.048 - i * 0.004, rime, 8);
   }
 }
 
@@ -1896,7 +1915,7 @@ function player(cam, g, o) {
     begin({ ...tr, x: lerp(g.blink.from, g.blink.to, i / 4) }); rider(pose, ch, {}, 1); flush(cam, { pix: 2, flat: mix(rgb(150, 96, 255), rgb(226, 210, 255), i * 64), alpha: a });
   }
   begin(tr); rider(pose, ch, {}, o.pose < 0.5 ? 2 : 1);
-  if (g.skill === 'angel' && g.on > 0) wings(pose, smooth(4.5, 4.1, g.on) * smooth(0, 0.3, g.on), Math.sin(g.t * 7));
+  if (g.skill === 'angel' && g.on > 0) wings(pose, smooth(4.5, 4.1, g.on) * smooth(0, 0.3, g.on), g.t, clamp(p.vx / 12, -1, 1));
   flush(cam, { pix: 2, flat: ch.unlocked ? 0 : rgb(5, 6, 10), alpha: p.safe > 0 && Math.floor(g.t * 14) % 2 ? 0.45 : 1 });
 }
 
@@ -1911,15 +1930,53 @@ const shine = (x, y, r, g, b, a) => { // adds light to a pixel
   if (x < 0 || y < 0 || x >= fb.w || y >= fb.h) return; const k = y * fb.w + x, c = fb.px[k];
   fb.px[k] = rgb(Math.min(255, (c & 255) + r * a) | 0, Math.min(255, ((c >> 8) & 255) + g * a) | 0, Math.min(255, ((c >> 16) & 255) + b * a) | 0);
 };
-const gild = (x, y, c, a) => { if (x >= 0 && y >= 0 && x < fb.w && y < fb.h) fb.px[y * fb.w + x] = mix(fb.px[y * fb.w + x], c, a * 256 | 0); }; // paints over, so gold stays gold on snow
+const paint = (x, y, c, a) => { if (x >= 0 && y >= 0 && x < fb.w && y < fb.h) fb.px[y * fb.w + x] = mix(fb.px[y * fb.w + x], c, a * 256 | 0); }; // paints over, so colours still show on snow
 /** A coloured aura, strongest in a ring around the middle so the rider stays readable and it shows up on snow. */
 function aura(x, y, rx, ry, r, g, b, a) { const c = rgb(r, g, b); for (let j = Math.max(0, y - ry | 0); j < Math.min(fb.h, y + ry); j++) for (let i = Math.max(0, x - rx | 0); i < Math.min(fb.w, x + rx); i++) { const d = 1 - Math.hypot((i - x) / rx, (j - y) / ry); if (d > 0) { const k = j * fb.w + i; fb.px[k] = mix(fb.px[k], c, Math.min(1, a * Math.min(d * 2.6, 1.25 - d * 1.05)) * 256 | 0); } } }
 function halo(x, y, rx, ry, r, g, b, a) { for (let j = Math.max(0, y - ry | 0); j < Math.min(fb.h, y + ry); j++) for (let i = Math.max(0, x - rx | 0); i < Math.min(fb.w, x + rx); i++) { const d = 1 - ((i - x) / rx) ** 2 - ((j - y) / ry) ** 2; if (d > 0) shine(i, j, r, g, b, a * d * d); } }
+/** Ice ferns for the edges of the screen, worked out once per screen size: which pixels, how far in the frost must be to reach them, and their colour. */
+let ferns = null;
+function growFerns(W, H) {
+  const R = rng(77), at = new Float32Array(W * H).fill(9), hue = new Uint8Array(W * H), reach = Math.min(W, H) * 0.2;
+  const put = (x, y, t, c) => { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= W || y >= H) return; const k = y * W + x; if (t < at[k]) { at[k] = t; hue[k] = c; } };
+  const grow = (x, y, a, len, t0, deep) => { // a needle with shorter needles at 60 degrees on both sides
+    for (let d = 0, next = 3; d < len; d++) {
+      const t = t0 + d / reach * 0.8; x += Math.cos(a); y += Math.sin(a); put(x, y, t, deep ? 2 : 3); if (!deep && d < len * 0.5) put(x + 1, y, t, 2);
+      if (deep < 2 && d >= next) { next = d + 3 + R() * 3; for (const s of [-1, 1]) grow(x, y, a + s * 1.05, (len - d) * (deep ? 0.35 : 0.5) * (0.6 + R() * 0.5), t, deep + 1); }
+    }
+  };
+  const edge = 2 * (W + H); for (let e = 0; e < edge; e += 9 + R() * 12) {
+    const [x, y, a] = e < W ? [e, 0, 1.57] : e < W + H ? [W - 1, e - W, 3.14] : e < 2 * W + H ? [e - W - H, H - 1, -1.57] : [0, e - 2 * W - H, 0], corner = Math.exp(-Math.min(Math.hypot(x, y), Math.hypot(W - x, y), Math.hypot(x, H - y), Math.hypot(W - x, H - y)) / (reach * 1.3));
+    grow(x, y, a + (R() - 0.5) * 1.1, reach * (0.22 + R() * 0.35 + corner * 0.6), 0, 0);
+  }
+  const k = [], t = [], c = [], m = []; // rime between the needles thins out toward the middle
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x, dx = Math.min(x, W - 1 - x) / reach, dy = Math.min(y, H - 1 - y) / reach, d = Math.min(dx, dy) + 0.35 * Math.min(1, Math.max(dx, dy)) - 0.35, haze = clamp(1 - (d + 0.35) * 1.7, 0, 1);
+    if (at[i] < 1) { k.push(i); t.push(at[i]); c.push(hue[i] > 2 ? rgb(248, 253, 255) : rgb(176, 220, 250)); m.push(hue[i] > 2 ? 225 : 165); } else if (haze > 0.02) { k.push(i); t.push((1 - haze) * 0.8); c.push((x * 7 + y * 13) % 11 ? rgb(150, 204, 246) : rgb(226, 244, 255)); m.push(haze * 170); }
+  }
+  return { W, H, k: Uint32Array.from(k), t: Float32Array.from(t), c: Uint32Array.from(c), m: Float32Array.from(m) };
+}
+function frostEdges(a) {
+  if (!ferns || ferns.W !== fb.w || ferns.H !== fb.h) ferns = growFerns(fb.w, fb.h);
+  const { k, t, c, m } = ferns, px = fb.px; for (let i = 0; i < k.length; i++) { const v = (a * 1.15 - t[i]) * 6; if (v > 0) px[k[i]] = mix(px[k[i]], c[i], m[i] * (v < 1 ? v : 1) | 0); }
+}
+/** Streaks of air pouring under the wings, and a curl of it trailing from each wingtip. */
+function slipstream(cam, g, a) {
+  const p = g.p, at = (x, y, z) => { const d = p.z + z - cam.z; if (d < 0.7) return null; const s = cam.f / d; return [cam.cx + (p.x + x - cam.x) * s, cam.gy + (cam.y - p.y - y) * s]; };
+  const line = (A, B, c, al) => { if (!A || !B) return; const n = Math.min(60, Math.ceil(Math.max(Math.abs(B[0] - A[0]), Math.abs(B[1] - A[1])))) || 1; for (let i = 0; i < n; i++) paint(lerp(A[0], B[0], i / n) | 0, lerp(A[1], B[1], i / n) | 0, c, al); };
+  for (let i = 0; i < 18; i++) {
+    const s = i % 2 ? 1 : -1, h = Math.abs(Math.sin(i * 47.3)), n = g.t * (2.1 + h * 1.3) + i * 0.37, q = n - Math.floor(n), x = s * (0.35 + ((i * 0.618 + Math.floor(n) * 0.37) % 1) * 1.6), c = i % 3 ? rgb(120, 190, 250) : rgb(244, 252, 255);
+    const flow = (f) => { const z = 2.6 - f * 5.4; return at(x * (1 + Math.max(0, f - 0.5) * 0.5), 0.15 + h * 0.35 + Math.exp(-(((f - 0.5) / 0.2) ** 2)) * 0.5 - Math.max(0, f - 0.55) * 0.9, z); }; // rises to meet the wing, then is thrown down behind it
+    for (let j = 0; j < 6; j++) line(flow(q + j * 0.03), flow(q + (j + 1) * 0.03), c, a * 0.75 * Math.sin(Math.min(1, q + j * 0.03) * Math.PI) * (j + 1) / 6);
+  }
+  for (const s of [-1, 1]) for (let j = 0; j < 22; j++) { const f = (v) => at(s * (1.85 + v * 0.035 + Math.cos(v * 0.8 - g.t * 13) * 0.007 * v), 1.5 - v * 0.05 + Math.sin(v * 0.8 - g.t * 13) * 0.007 * v, -v * 0.07); line(f(j), f(j + 1), rgb(206, 236, 255), a * 0.7 * (1 - j / 22)); }
+}
 /** Light from special skills, added after the scene is graded so it blazes at night. flash is off for reduced motion. */
 function skillLight(cam, g, flash) {
   const p = g.p, W = fb.w, H = fb.h, k = cam.f / (p.z - cam.z), X = cam.cx + (p.x - cam.x) * k, Y = cam.gy + (cam.y - p.y) * k, on = g.on > 0 && g.skill;
-  if (on === 'show') { const a = smooth(0, 1, g.on); aura(X, Y - 0.8 * k, 2.1 * k, 2.1 * k, 255, 196, 40, (0.36 + 0.08 * Math.sin(g.t * 9)) * a); for (let i = 0; i < 7; i++) { const q = g.t * 2.2 + i * 0.9, x = X + Math.cos(q) * 1.25 * k | 0, y = Y - (0.8 + Math.sin(q * 1.3 + i) * 0.85) * k | 0, n = 2 + (Math.sin(g.t * 14 + i * 2) > 0 ? 2 : 0); for (let d = -n; d <= n; d++) { const c = Math.abs(d) < 2 ? rgb(255, 232, 110) : rgb(240, 170, 20); gild(x + d, y, c, a); gild(x, y + d, c, a); } } }
-  if (on === 'angel') aura(X, Y - 1.2 * k, 3 * k, 2.2 * k, 90, 190, 255, 0.3 * smooth(0, 0.5, g.on));
+  if (on === 'show') { const a = smooth(0, 1, g.on); aura(X, Y - 0.8 * k, 2.1 * k, 2.1 * k, 56, 150, 255, (0.36 + 0.08 * Math.sin(g.t * 9)) * a); for (let i = 0; i < 7; i++) { const q = g.t * 2.2 + i * 0.9, x = X + Math.cos(q) * 1.25 * k | 0, y = Y - (0.8 + Math.sin(q * 1.3 + i) * 0.85) * k | 0, n = 2 + (Math.sin(g.t * 14 + i * 2) > 0 ? 2 : 0); for (let d = -n; d <= n; d++) { const c = Math.abs(d) < 2 ? rgb(236, 250, 255) : i % 2 ? rgb(40, 120, 236) : rgb(96, 190, 255); paint(x + d, y, c, a); paint(x, y + d, c, a); } } }
+  if (on === 'angel') { const a = smooth(0, 0.5, g.on); aura(X, Y - 1.2 * k, 3 * k, 2.2 * k, 90, 180, 255, 0.2 * a); halo(X, Y - 1.4 * k, 2.3 * k, 1.1 * k, 60, 100, 140, 0.55 * a); slipstream(cam, g, a * smooth(4.4, 3.9, g.on)); }
+  if (g.frost > 0) frostEdges(g.frost * (0.96 + 0.04 * Math.sin(g.t * 2)));
   if (g.skill === 'kami') {
     const a = clamp((p.v * MPH - 102) / 98, 0, 1); if (on) aura(X, Y - 0.6 * k, (1.3 + a) * k, (1.3 + a) * k, 255, 76, 16, 0.26 + a * 0.12 + 0.06 * Math.sin(g.t * 31));
     if (a && on) for (let i = 0, f = Math.floor(g.t * 24); i < 16 + a * 90; i++) { // speed lines racing out from the horizon
