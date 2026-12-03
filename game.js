@@ -2175,8 +2175,8 @@ function clips(ch, t = 0) {
 /** Flat on their back, limbs anywhere, the board dropped beside them. f runs from 0, standing, to 1. */
 function fallen(ch, yaw, s, f) {
   const p = heroPose(ch), k = smooth(0, 0.6, f), g = f * f, to = (a, b) => a.map((v, i) => lerp(v, b[i], k)), slide = 0.82 * smooth(0, 1, f) * s, look = 0.5 * g; // look tilts the view down onto them
-  const at = (tip, up) => ({ yaw, tip: -tip, x: Math.sin(yaw) * slide, z: Math.cos(yaw) * slide, y: up * g * s + Math.sin(look) * Math.cos(yaw) * slide, flip: -look, com: 0, s });
-  return { body: at(g * 1.5, 0.2), pose: { ...p, limp: k > 0.02, head: p.head + 0.5 * k, tip: p.tip + 0.2 * k, hl: to(p.hl, [-0.62, 1.42, -0.1]), hr: to(p.hr, [0.5, 1.5, -0.08]), fl: to(p.fl, [-0.34, 0.13, 0.02]), fr: to(p.fr, [0.24, 0.3, 0.24]), bc: add(p.bc, [-0.3 * g, 0, 0]), loose: at(smooth(0, 0.85, f) ** 2 * 1.56, 0.02) } };
+  const at = (tip, up, dx, dz) => { const x = Math.sin(yaw) * slide + dx * k * s, z = Math.cos(yaw) * slide + dz * g * s; return { yaw, tip: -tip, x, z, y: up * g * s + Math.sin(look) * z, flip: -look, com: 0, s }; }; // dx and dz keep everything inside the card
+  return { body: at(g * 1.5, 0.2, 0.07, 0.06), pose: { ...p, limp: k > 0.02, head: p.head + 0.5 * k, tip: p.tip + 0.2 * k, hl: to(p.hl, [-0.62, 1.42, -0.1]), hr: to(p.hr, [0.22, 1.66, -0.08]), fl: to(p.fl, [-0.24, 0.13, 0.02]), fr: to(p.fr, [0.24, 0.3, 0.24]), bc: add(p.bc, [-0.3 * k, 0, 0]), loose: at(smooth(0, 0.85, f) ** 2 * 1.56, 0.02, 0.08, 0.38) } };
 }
 /**
  * A rider on the turntable, feet at (x, y). f is pixels per metre, yaw which way they face and t the time.
