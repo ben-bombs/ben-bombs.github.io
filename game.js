@@ -1074,7 +1074,10 @@ const sweatshirt = { spec: 4, f: (u, v) => { // washed black, with a ribbed hem
   if (v < -0.16) { const k = Math.sin(u * 190) > 0 ? 1 : 0.82; return set(50 * k, 44 * k, 50 * k); }
   set(72 * n, 63 * n, 70 * n);
 } };
-const hair = { spec: 30, f: (u, v) => { const n = 0.94 + 0.13 * Math.sin(u * 120 + Math.sin(v * 14) * 0.8), k = clamp(1 - v * 2.4, 0, 1); set((84 + k * 52) * n, (56 + k * 34) * n, (40 + k * 18) * n); } }; // lighter toward the ends
+const hair = { spec: 30, f: (u, v) => { // brown with blonde streaks that start below the tie and widen toward the ends
+  const n = 0.94 + 0.13 * Math.sin(u * 120 + Math.sin(v * 14) * 0.8), k = clamp(1 - v * 2.6, 0, 1), streak = Math.sin(u * 62 + 2.2 + Math.sin(v * 11) * 0.5) > 0.62 - k * 0.5 && v < 0.43;
+  if (streak) set((246 + k * 26) * n, (200 + k * 26) * n, (134 + k * 24) * n); else set((84 + k * 40) * n, (56 + k * 26) * n, (40 + k * 14) * n);
+} };
 const JAMAY = {
   helmet: whiteShell, lens: visor, jacket: sweatshirt, hoodie: sweatshirt, hair, mask: solid(232, 186, 160, 0.04), glove: solid(234, 235, 242, 0.07), pants: solid(232, 233, 241, 0.07), boot: solid(40, 39, 46, 0.1),
   deck: graphic('jamay', [206, 208, 206], { raw: true }), base: graphic('jamayBase', [200, 202, 200], { raw: true, mirror: -1 }), edge: solid(96, 98, 108, 0), bind: solid(134, 108, 206, 0.06, 50), pad: solid(86, 64, 150, 0.06),
@@ -1151,7 +1154,7 @@ function rider(p, ch, skin = {}, hi = 1) {
   const top = add(hc, up, 0.12), hat = ch.hat;
   if (ch.ponytail) { // out from under the helmet, over the hood and down the back
     const root = add(add(hc, hf, -0.105), up, -0.075), at = (d, out, side) => add(add(add(p.neck, Z, -out), U, -d), R, side), hang = (c, r, v, flat = 0.75) => ({ c, rx: r, rz: r * flat, v, ur: 0.06 });
-    loft([hang(at(0.43, 0.175, 0.03), 0.012, 0), hang(at(0.4, 0.18, 0.026), 0.032, 0.03), hang(at(0.3, 0.195, 0.012), 0.05, 0.13), hang(at(0.18, 0.205, -0.006), 0.058, 0.25), hang(at(0.06, 0.205, -0.006), 0.056, 0.37), hang(at(-0.04, 0.185, 0), 0.046, 0.47), hang(root, 0.034, 0.58)], R, Z, U, m.hair, 14);
+    loft([hang(at(0.33, 0.18, 0.024), 0.012, 0), hang(at(0.3, 0.186, 0.02), 0.034, 0.03), hang(at(0.22, 0.198, 0.008), 0.051, 0.11), hang(at(0.13, 0.205, -0.006), 0.058, 0.2), hang(at(0.04, 0.203, -0.006), 0.055, 0.29), hang(at(-0.04, 0.185, 0), 0.046, 0.37), hang(root, 0.034, 0.48)], R, Z, U, m.hair, 14);
     ball(add(root, up, -0.012), 0.04, m.boot, 8); // hair tie
   }
   if (hat === 'helmet') {
@@ -1319,11 +1322,11 @@ const DALLIN = {
     'ohhggggggg', 'ohgggggggg', 'ohgggggggg', 'ohgggggggg', 'ohhggggggg', 'ohhhggggvv', '.ohhmmmmmm', '.oohmmmmmm', '...onnnnnn', '....oooooo'],
   h: [72, 75, 86], l: [122, 127, 142], d: [52, 54, 63], v: [12, 12, 16], s: [12, 12, 16], m: [30, 30, 36], n: [48, 50, 59], lens: [[255, 44, 40], [255, 206, 48]],
 };
-const JAMAY = { // k skin, r hair, w mouth
+const JAMAY = { // k skin, r hair, y highlights, w mouth
   art: [
     '......oooo', '....oohhhh', '...ohhhhvv', '..ohllhhvv', '..ohllhhhh', '.ohllvvhhh', '.ohlhvvhhh', '.ohhhhhhhh', '.osssssssd', 'osssssssss',
-    'ossggggggg', 'ossggggggg', 'ossggggggg', 'ossggggggs', '.ossgggsss', '.osrsssskk', '.oorkkkkkk', '..orkkkwww', '..orrkkkkk', '...ooooooo'],
-  h: [222, 226, 234], l: [255, 255, 255], d: [172, 178, 192], v: [74, 78, 92], s: [34, 34, 42], k: [238, 190, 164], r: [112, 74, 48], w: [190, 84, 84], lens: [[255, 60, 34], [255, 176, 40]],
+    'ossggggggg', 'ossggggggg', 'ossggggggg', 'ossggggggs', '.ossgggsss', '.osrsssskk', '.ooykkkkkk', '..oykkkwww', '..orykkkkk', '...ooooooo'],
+  h: [222, 226, 234], l: [255, 255, 255], d: [172, 178, 192], v: [74, 78, 92], s: [34, 34, 42], k: [238, 190, 164], r: [112, 74, 48], y: [222, 180, 108], w: [190, 84, 84], lens: [[255, 60, 34], [255, 176, 40]],
 };
 const FACES = { BEN, DALLIN, JAMAY }, N = 20, INK = [10, 14, 34];
 const HEAD = N;
