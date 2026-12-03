@@ -1547,7 +1547,7 @@ const deck = graphic('ben', [14, 14, 16]);
 const base = { spec: 40, f: (u, v) => (Math.abs(u) < 0.5 && Math.abs(v) < 0.62 ? set(40, 42, 48) : v > 0 ? set(150, 190, 50) : set(50, 120, 200)) };
 const MAT = {
   edge: solid(150, 156, 166, 0), plaid, helmet, lens, fleece, leather, deck, base,
-  hoodie: solid(112, 112, 120, 0.16), pants: solid(34, 35, 42, 0.12), boot: solid(44, 45, 50, 0.1), strap: solid(92, 96, 106, 0.05, 40), bind: solid(240, 238, 228, 0.04, 40), pad: solid(34, 35, 40, 0.1), mask: solid(26, 26, 31, 0.1), frame: solid(48, 50, 56, 0), foam: solid(22, 22, 26, 0), band: solid(26, 26, 31, 0.1),
+  hoodie: solid(112, 112, 120, 0.16), pants: solid(34, 35, 42, 0.12), boot: solid(44, 45, 50, 0.1), strap: solid(92, 96, 106, 0.05, 40), bind: solid(240, 238, 228, 0.04, 40), pad: solid(34, 35, 40, 0.1), mask: solid(20, 20, 24, 0.1), frame: solid(48, 50, 56, 0), foam: solid(22, 22, 26, 0), band: solid(26, 26, 31, 0.1),
 };
 const charcoal = { spec: 95, f: (u, v) => { // full-shell helmet, no goggle strap
   const a = Math.abs(u);
@@ -1586,7 +1586,7 @@ const hair = { spec: 30, f: (u, v) => { // brown with blonde streaks that start 
   if (streak) set((246 + k * 26) * n, (200 + k * 26) * n, (134 + k * 24) * n); else set((84 + k * 40) * n, (56 + k * 26) * n, (40 + k * 14) * n);
 } };
 const JAMAY = {
-  helmet: whiteShell, lens: visor, jacket: sweatshirt, hoodie: sweatshirt, hair, mask: solid(20, 20, 24, 0.1), glove: solid(234, 235, 242, 0.07), pants: solid(232, 233, 241, 0.07), boot: solid(40, 39, 46, 0.1),
+  helmet: whiteShell, lens: visor, jacket: sweatshirt, hoodie: sweatshirt, hair, glove: solid(234, 235, 242, 0.07), pants: solid(232, 233, 241, 0.07), boot: solid(40, 39, 46, 0.1),
   deck: graphic('jamay', [206, 208, 206], { raw: true }), base: graphic('jamayBase', [200, 202, 200], { raw: true, mirror: -1 }), edge: solid(96, 98, 108, 0), bind: solid(134, 108, 206, 0.06, 50), pad: solid(86, 64, 150, 0.06),
 };
 const parka = { spec: 4, f: (u, v) => { // heathered grey
@@ -1619,7 +1619,7 @@ const longParka = { spec: 8, f: (u, v) => { // forest green, with a storm flap, 
   set(56 * n, 88 * n, 72 * n);
 } };
 const LUKE = {
-  helmet: blackShell, lens: { spec: 210, f: (u, v) => { const k = clamp(Math.abs(u) / 1.3, 0, 1); set(255, lerp(70, 200, k) + v * 34, lerp(20, 44, k)); } }, jacket: longParka, hoodie: solid(34, 35, 41, 0.14), mask: solid(236, 188, 162, 0.04), glove: solid(32, 33, 39, 0.12), pants: solid(34, 35, 41, 0.14), boot: solid(26, 27, 32, 0.1),
+  helmet: blackShell, lens: { spec: 210, f: (u, v) => { const k = clamp(Math.abs(u) / 1.3, 0, 1); set(255, lerp(70, 200, k) + v * 34, lerp(20, 44, k)); } }, jacket: longParka, hoodie: solid(34, 35, 41, 0.14), glove: solid(32, 33, 39, 0.12), pants: solid(34, 35, 41, 0.14), boot: solid(26, 27, 32, 0.1),
   deck: graphic('luke', [18, 18, 20]), base: graphic('lukeBase', [26, 26, 28], { mirror: -1 }), edge: solid(44, 45, 50, 0), bind: solid(30, 31, 36, 0.06, 50), pad: solid(18, 18, 22, 0.06),
 };
 const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', chinStrap: true, bindings: 'strap', voice: 1.06,
@@ -1633,7 +1633,7 @@ const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', chinStrap: tru
   { name: 'LUKE', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1, skin: LUKE, size: 0.985, bulk: 1.03, long: true, straightSleeves: 0.098, softHood: true, hood: 1.1,
     stats: { top: 5, trick: 6, turn: 7, jump: 7 }, skill: { id: 'kami', name: 'KAMIKAZE', text: 'WHEEEE!' } },
   { name: 'LINDSAY', unlocked: false, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.97, size: 0.955, bulk: 0.95, shoulders: 0.89, straightSleeves: 0.094, ponytail: { len: 0.8, out: 0.02, loose: true, sweep: 1 }, hood: 1.1,
-    skin: { helmet: solid(40, 40, 46), mask: solid(20, 20, 24, 0.1) }, facts: true,
+    skin: { helmet: solid(40, 40, 46) }, facts: true,
     stats: { top: 6, trick: 4, turn: 8, jump: 7 }, skill: { id: 'hug', name: 'TREE HUGGER', text: 'FOR 10 SECONDS TREES BEND OUT OF HER WAY, AND EVERY ONE SHE BRUSHES PAST IS WORTH 15 POINTS.' } },
   ...['mohawk', 'cowboy', 'bunny', 'horns', 'afro', 'cap'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [0.92, 1.08, 0.94, 1.16, 1, 1.05][i] }))];
 
@@ -1908,7 +1908,7 @@ const BEN = {
   art: [
     '......oooo', '....oohhhh', '...ohhhhvv', '..ohllhhvv', '..ohllhhhh', '.ohllvvhhh', '.ohlhvvhhh', '.ohlhhhhhh', '.ohhhhhhhh', '.odddddddd',
     'osssssssss', 'ossggggggg', 'ossggggggg', 'ossggggggg', '.osggggggs', '.oossssssm', '..ommmmmmm', '..onnnnnnn', '...onnnnnn', '....oooooo'],
-  h: [108, 126, 144], l: [164, 184, 204], d: [70, 84, 100], v: [26, 30, 38], s: [34, 34, 42], m: [48, 48, 56], n: [126, 126, 136], lens: [[255, 40, 42], [255, 140, 28]],
+  h: [108, 126, 144], l: [164, 184, 204], d: [70, 84, 100], v: [26, 30, 38], s: [34, 34, 42], m: [24, 24, 29], n: [126, 126, 136], lens: [[255, 40, 42], [255, 140, 28]],
 };
 const DALLIN = {
   art: [
@@ -1928,11 +1928,11 @@ const CIARA = { // mask pulled up, white hood and fur round the neck
     'ossggggggg', 'ossggggggg', 'ossggggggg', 'ossggggggs', '.ossgggsss', '.oysmmmmmm', 'ofynmmmmmm', 'offnnmmmmm', 'offfnnnnnn', '.ooooooooo'],
   h: [222, 226, 234], l: [255, 255, 255], d: [172, 178, 192], v: [60, 64, 80], s: [34, 34, 42], m: [24, 24, 29], n: [244, 244, 240], f: [186, 146, 102], y: [240, 202, 128], lens: [[255, 78, 40], [206, 18, 30]],
 };
-const LUKE = { // black shell, wide mirrored lens, chin out of a black gaiter
+const LUKE = { // black shell, wide mirrored lens, black balaclava
   art: [
     '......oooo', '....oohhhh', '...ohhhhvv', '..ohllhhvv', '..ohllhhhh', '.ohllvvhhh', '.ohlhvvhhh', '.ohhhhhhhh', '.odddddddd', 'osssssssss',
-    'osgggggggg', 'osgggggggg', 'osgggggggg', 'osgggggggs', '.osgggggss', '.oosssskkk', '..ommkkkkk', '..ommkkwww', '..onmmkkkk', '...onnmmmm'],
-  h: [56, 59, 70], l: [112, 117, 134], d: [38, 40, 48], v: [10, 10, 14], s: [22, 22, 28], k: [238, 190, 164], m: [30, 30, 36], n: [60, 94, 76], w: [248, 246, 240], lens: [[255, 206, 60], [255, 70, 20]],
+    'osgggggggg', 'osgggggggg', 'osgggggggg', 'osgggggggs', '.osgggggss', '.oossssmmm', '..ommmmmmm', '..ommmmmmm', '..onmmmmmm', '...onnmmmm'],
+  h: [56, 59, 70], l: [112, 117, 134], d: [38, 40, 48], v: [10, 10, 14], s: [22, 22, 28], m: [24, 24, 29], n: [60, 94, 76], lens: [[255, 206, 60], [255, 70, 20]],
 };
 const FACES = { BEN, DALLIN, JAMAY, CIARA, LUKE }, N = 20, INK = [10, 14, 34];
 const HEAD = N;
@@ -2109,11 +2109,11 @@ function hero(ch, t, pose = heroPose(ch)) {
   collar(0.125 * fat, 0.044, 0.07, 0.0, cloth(hood, (u, v) => 0.3 * Math.sin(v * 60 + u * 20)));
   if (name === 'CIARA' || name === 'LUKE') collar(0.1, 0.036, 0.05, 0.045, m.hoodie);
   if (ch.furHood) for (let i = 0; i <= 18; i++) { const a = lerp(-2.5, 2.5, i / 18) + Math.PI, j = Math.sin(i * 7.3), q = add(add(add(neck, R, Math.sin(a) * 0.2), Z, Math.cos(a) * 0.185 - 0.012), U, -0.03 + j * 0.012); ball(q, 0.047 + (i % 3) * 0.007, i % 2 ? m.fur : shade(m.fur, 1.28), 7); tube(q, add(add(add(q, R, Math.sin(a) * 0.055), Z, Math.cos(a) * 0.055), U, 0.02 + j * 0.02), 0.022, 0.006, shade(m.fur, i % 2 ? 1.4 : 1.1), 5); }
-  tube(add(neck, U, -0.02), add(neck, U, 0.09), 0.098, 0.09, name === 'JAMAY' || name === 'CIARA' ? m.mask : name === 'LUKE' ? m.hoodie : shade(m.hoodie, 0.8), 14);
+  tube(add(neck, U, -0.02), add(neck, U, 0.09), 0.098, 0.09, m.mask, 14);
   const ha = pose.head + Math.sin(t * 0.9) * 0.05 * pose.show, hf = [Math.sin(ha), 0, Math.cos(ha)], hu = norm([pose.tip, 1, 0.02]), hr = norm(cross(hu, hf)), hz = cross(hr, hu), base = add(neck, U, 0.03), hc = add(add(neck, hu, 0.2), hz, 0.025);
   HEAD[0] = mesh().tris.length; scaled(base, pose.big, () => {
-    const skin = name === 'LUKE', face = !skin ? { ...m.mask, matte: h.matte, fold: (u, v) => 0.3 * Math.sin(v * 13 + Math.cos(u * 2) * 2) } : { spec: 0, f: (u, v) => { const o = mesh().out, a = Math.abs(u + 0.05), put = (r, g, l) => { o[0] = r; o[1] = g; o[2] = l; }, y = v + a * a * -0.9; if (a < 0.4 && y > -0.62 && y < -0.42) return put(252, 252, 250); if (a < 0.46 && y > -0.7 && y < -0.36) return put(150, 72, 66); if (a > 0.5 && a < 0.85 && v > -0.4 && v < -0.12) return put(242, 160, 140); put(242, 194, 166); } };
-    blob(add(add(hc, hu, -0.07), hz, 0.008), hr, hu, hz, 0.102, 0.104, 0.12, face, 24, 14); if (skin) ball(add(add(hc, hu, -0.083), hz, 0.13), 0.02, flat(236, 176, 150, { line: false }), 7);
+    const face = { ...m.mask, matte: h.matte, fold: (u, v) => 0.3 * Math.sin(v * 13 + Math.cos(u * 2) * 2) }; // everyone rides in a black balaclava
+    blob(add(add(hc, hu, -0.07), hz, 0.008), hr, hu, hz, 0.102, 0.104, 0.12, face, 24, 14);
     const base = m.lens, glass = { spec: 0, line: true, f: (u, v) => { base.f(u, v); const o = mesh().out, q = u * 0.9 + v * 0.22 + Math.sin(turn) * 1.1, s = (q > 0.1 && q < 0.3) || (q > 0.4 && q < 0.48); if (v > 0.62) { o[0] = Math.min(255, o[0] + 30); o[1] += 70; o[2] += 40; } else if (v < -0.55) { o[0] *= 0.72; o[1] *= 0.5; o[2] *= 0.8; } if (s) { o[0] = 255; o[1] = Math.min(255, o[1] * 0.4 + 160); o[2] = Math.min(255, o[2] * 0.4 + 140); } }, glow: 1 };
     goggles(hc, hr, hu, hz, { ...m, lens: glass, frame: flat(58, 60, 72), foam: flat(22, 22, 30), band: { spec: 0, f: (u, v) => { const o = mesh().out, k = v > 0.35 && v < 0.68; o[0] = k ? h.trim[0] : 30; o[1] = k ? h.trim[1] : 31; o[2] = k ? h.trim[2] : 40; } } }, lod > 0.7 ? 2 : 1, ch.strapUnder);
     if (ch.chinStrap) { const q = add(add(add(hc, hr, -0.05), hu, -0.15), hz, 0.105); tube(add(add(hc, hr, -0.098), hu, -0.07), q, 0.014, 0.014, m.band, 6); ball(q, 0.021, STEEL, 8); tube(q, add(add(q, hu, -0.08), hz, 0.012), 0.014, 0.016, m.band, 6); }
