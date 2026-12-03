@@ -259,59 +259,39 @@ const DEFAULT_KEYS = {
   spinL: 'ArrowLeft', spinR: 'ArrowRight', front: 'ArrowUp', back: 'ArrowDown',
   skill: 'KeyV', dashL: 'KeyQ', dashR: 'KeyE',
 };
-const save = { name: '', best: 0, runs: 0, meters: 0, scores: [], rec: { air: { name: '', v: 0 }, dist: { name: '', v: 0 }, tricks: { name: '', v: 0 } }, keys: { ...DEFAULT_KEYS }, music: 7, sfx: 8, shake: !matchMedia('(prefers-reduced-motion: reduce)').matches };
+const save = { online: true, name: '', best: 0, runs: 0, meters: 0, scores: [], rec: { air: { name: '', v: 0 }, dist: { name: '', v: 0 }, tricks: { name: '', v: 0 } }, keys: { ...DEFAULT_KEYS }, music: 7, sfx: 8, shake: !matchMedia('(prefers-reduced-motion: reduce)').matches };
 const num = (v, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(0, Math.round(v))) : d);
 const metres = (v) => (Number.isFinite(v) ? Math.min(999, Math.max(0, Math.round(v * 10) / 10)) : 0);
 const cleanName = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').slice(0, 10);
-/** On a list sorted best first, keeps only each player's best run. */
-const firstOfName = (s, i, all) => all.findIndex((q) => q.name.trim() === s.name.trim()) === i;
-/** The best value of one kind on the board, and who holds it. */
-const topOf = (k) => save.scores.reduce((a, s) => ((s[k] || 0) > a.v ? { name: s.name, v: s[k] } : a), { name: '', v: 0 });
+/** Takes a scoreboard from the server, or the copy saved here. */
+function setBoard(d, keep = true) {
+  save.scores = (Array.isArray(d.players) ? d.players : []).filter((s) => s && cleanName(s.name)).slice(0, 100).map((s) => ({ name: cleanName(s.name), score: num(s.score, 1e12, 0), dist: num(s.dist, 1e12, 0), air: metres(s.air), tricks: num(s.tricks, 1e12, 0) }));
+  for (const k in save.rec) { const r = d.rec?.[k] || {}; save.rec[k] = { name: cleanName(r.name), v: k === 'air' ? metres(r.v) : num(r.v, 1e12, 0) }; }
+  if (keep) persist();
+}
 try {
   const d = JSON.parse(localStorage.getItem(KEY) || 'null');
   if (d && typeof d === 'object') {
     save.name = cleanName(d.name);
-    save.best = num(d.best, 1e12, 0); save.runs = num(d.runs, 1e9, 0); save.meters = num(d.meters, 1e12, 0);
+    save.runs = num(d.runs, 1e9, 0); save.meters = num(d.meters, 1e12, 0);
     save.music = num(d.music, 10, 7); save.sfx = num(d.sfx, 10, 8);
     if (typeof d.shake === 'boolean') save.shake = d.shake;
-    if (Array.isArray(d.scores)) save.scores = d.scores.filter((s) => s && Number.isFinite(s.score) && Number.isFinite(s.dist))
-      .map((s) => ({ name: cleanName(s.name) || 'PLAYER', score: s.score, dist: s.dist, air: metres(s.air), tricks: num(s.tricks, 1e12, 0) }))
-      .sort((a, b) => b.score - a.score).filter(firstOfName).slice(0, 10);
-    const old = d.rec || { air: { name: d.high?.name, v: d.high?.air } }; // saves from before distance and trick records only had a jump record
-    for (const k in save.rec) { const v = k === 'air' ? metres(old[k]?.v) : num(old[k]?.v, 1e12, 0), t = topOf(k); save.rec[k] = v >= t.v ? { name: v ? cleanName(old[k].name) : '', v } : t; }
+    if (d.online) { save.best = num(d.best, 1e12, 0); setBoard({ players: d.scores, rec: d.rec }, false); } // scores from before the online board start again from nothing
     for (const k in DEFAULT_KEYS) if (d.keys && typeof d.keys[k] === 'string') save.keys[k] = d.keys[k];
     for (const k in DEFAULT_KEYS) if (!d.keys?.[k]) { // an action newer than this save: its default key may already be taken
       const taken = (c) => Object.keys(save.keys).some((o) => o !== k && save.keys[o] === c);
-      if (taken(save.keys[k])) save.keys[k] = ['KeyF', 'KeyC', 'KeyX', 'KeyZ', 'KeyR', 'KeyG', 'KeyT', 'KeyB', 'KeyN', 'KeyH', 'KeyJ', 'KeyK', 'KeyL'].find((c) => !taken(c));
+      if (taken(save.keys[k])) save.keys[k] = ['KeyF', 'KeyC', 'KeyX', 'KeyZ', 'KeyR', 'KeyG', 'KeyB', 'KeyN', 'KeyH', 'KeyJ', 'KeyK', 'KeyL'].find((c) => !taken(c));
     }
   }
 } catch { /* storage unavailable or corrupt: start fresh */ }
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* ignore */ } }
-const tidy = (r) => ({ air: metres(r.air), dist: r.dist || 0, tricks: r.tricks || 0 });
 /** Which records a run { air, dist, tricks } beats. */
-const beats = (run) => { const r = tidy(run); return Object.keys(save.rec).filter((k) => r[k] > save.rec[k].v); };
-const qualifies = (score, run = {}) => score > 0 && (beats(run).length > 0 || save.scores.length < 10 || score > save.scores[9].score);
-/** One row per player: their best score, plus their longest distance, highest jump and best trick score from any run. */
-function addScore(name, score, run) {
-  const e = { name: cleanName(name).trim() || 'PLAYER', score, ...tidy(run) }, old = save.scores.find((s) => s.name.trim() === e.name);
-  for (const k of beats(run)) save.rec[k] = { name: e.name, v: e[k] };
-  if (old) for (const k in save.rec) old[k] = e[k] = Math.max(e[k], old[k] || 0);
-  save.scores = [...save.scores, e].sort((a, b) => b.score - a.score).filter(firstOfName).slice(0, 10);
-  persist();
-  return save.scores.findIndex((s) => s.name.trim() === e.name); // the player's row, whichever run it came from
-}
-/** Scoreboard editing: name is one player, or null for everyone. keep leaves the player listed with nothing scored. */
-function wipeScores(name, keep = false) {
-  save.scores = name === null ? [] : keep ? save.scores.map((s) => (s.name === name ? { name, score: 0, dist: 0, air: 0, tricks: 0 } : s)).sort((a, b) => b.score - a.score) : save.scores.filter((s) => s.name !== name);
-  for (const k in save.rec) if (name === null || save.rec[k].name.trim() === name.trim()) save.rec[k] = topOf(k);
-  save.best = Math.max(0, ...save.scores.map((s) => s.score)); persist();
-}
+const beats = (run) => Object.keys(save.rec).filter((k) => (k === 'air' ? metres(run.air) : run[k] || 0) > save.rec[k].v);
 
-return { DEFAULT_KEYS, save, cleanName, persist, beats, qualifies, addScore, wipeScores };
+return { DEFAULT_KEYS, save, cleanName, setBoard, persist, beats };
 })();
 const m13 = (() => {
 
-const KEY = { hash: 'bc6961a2b38dcc5558d5bb6095bdfc89a5dad9e30ff2cd2311a6ebf701924b92' };
 const K = [], H0 = [];
 for (let n = 2; K.length < 64; n++) { let prime = true; for (let d = 2; d * d <= n; d++) if (n % d === 0) prime = false; if (prime) { if (H0.length < 8) H0.push((Math.sqrt(n) % 1 * 2 ** 32) | 0); K.push((Math.cbrt(n) % 1 * 2 ** 32) | 0); } }
 const W = new Int32Array(64), ror = (x, n) => (x >>> n) | (x << (32 - n));
@@ -333,18 +313,48 @@ function sha256(s) { // plain ASCII in, hex out
   }
   return h.map((v) => (v >>> 0).toString(16).padStart(8, '0')).join('');
 }
-function stretch(pw) { let h = 'ben-bombs-board:' + pw; for (let i = 0; i < 20000; i++) h = sha256(h); return h; }
-const unlocks = (pw) => stretch(pw) === KEY.hash;
+function stretch(pw) { let h = 'ben-bombs-online:' + pw; for (let i = 0; i < 20000; i++) h = sha256(h); return h; }
 
-return { sha256, stretch, unlocks };
+return { sha256, stretch };
 })();
 const m14 = (() => {
+const { setBoard } = m12;
+const SERVER = 'https://ben-bombs-scores.ben-bombs.workers.dev';
+/** state: idle | busy | ok | off. send can be swapped out by tests. */
+const cloud = {
+  state: 'idle',
+  send(path, body, done) { // done(status, data); status 0 means no usable answer
+    try {
+      if (!SERVER) throw new Error('no server');
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000);
+      fetch(SERVER + path, { signal: stop.signal, cache: 'no-store', ...(body && { method: 'POST', body: JSON.stringify(body) }) })
+        .then((r) => r.json().then((d) => [r.status, d])).then(([s, d]) => { clearTimeout(t); done(s, d || {}); }, () => { clearTimeout(t); done(0, {}); });
+    } catch { done(0, {}); }
+  },
+};
+let sent = 0, shown = 0;
+function ask(path, body, done = () => {}) {
+  const id = ++sent; cloud.state = 'busy';
+  cloud.send(path, body, (status, d) => {
+    cloud.state = status && status < 500 ? 'ok' : 'off';
+    if (status === 200 && d.players && id > shown) { shown = id; setBoard(d); } // a slow reply never replaces a newer one
+    done(status < 500 ? status : 0, d);
+  });
+}
+const refresh = () => ask('/', null);
+
+return { cloud, ask, refresh };
+})();
+const m15 = (() => {
 const { save } = m12;
-const input = { down: new Set(), touch: matchMedia('(pointer: coarse)').matches, steer: 0, throttle: 0, jump: 0, flipTap: 0, skill: 0, dash: 0 };
+const input = { down: new Set(), touch: matchMedia('(pointer: coarse)').matches, steer: 0, throttle: 0, jump: 0, flipTap: 0, skill: 0, dash: 0, tee: 0 };
 const BAR = 46;
 const fingers = new Map();
 const held = (a) => input.down.has(save.keys[a]);
-function clearInput() { input.down.clear(); fingers.clear(); input.steer = input.throttle = input.jump = input.flipTap = input.skill = input.dash = 0; }
+function clearInput() { input.down.clear(); fingers.clear(); input.steer = input.throttle = input.jump = input.flipTap = input.skill = input.dash = input.tee = 0; }
+/** T strikes a T-pose, unless the player has given that key another job. */
+const tee = (c) => c === 'KeyT' && !Object.values(save.keys).includes(c);
+function holdTee(dt) { input.tee = [...input.down].some(tee) ? 0.3 : Math.max(0, input.tee - dt); }
 
 /** handlers: {playing(), key(e) -> handled, tap(x, y), move(x, y), any(), resume()} in CSS pixels. */
 function bindInput(el, h) {
@@ -356,7 +366,7 @@ function bindInput(el, h) {
     if (!h.playing()) return;
     const k = save.keys;
     if (Object.values(k).includes(e.code)) e.preventDefault();
-    input.down.add(e.code);
+    input.down.add(e.code); if (tee(e.code)) input.tee = 0.3; // a quick tap still shows
     if (e.code === k.jump) input.jump = 0.13;
     if (e.code === k.skill) input.skill = 1; else if (e.code === k.dashL) input.dash = -1; else if (e.code === k.dashR) input.dash = 1;
     if (e.code === k.front) input.flipTap = 1; else if (e.code === k.back) input.flipTap = -1;
@@ -392,9 +402,9 @@ function bindInput(el, h) {
 }
 const keyName = (c) => ({ Space: 'SPACE', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', ArrowUp: 'UP', ArrowDown: 'DOWN', ShiftLeft: 'L SHIFT', ShiftRight: 'R SHIFT', Comma: ',', Period: '.', Slash: '/', Quote: "'", Minus: '-', Equal: '=' }[c] || c.replace(/^Key|^Digit/, '').replace(/([a-z])([A-Z])/g, '$1 $2')).toUpperCase().slice(0, 12);
 
-return { input, held, clearInput, bindInput, keyName };
+return { input, held, clearInput, holdTee, bindInput, keyName };
 })();
-const m15 = (() => {
+const m16 = (() => {
 const { save } = m12;
 let ac = null, master, music, sfx, verb, noiseBuf, crunchBuf, rumble, wind, carve, drive, gust, whistle, moan;
 let song = null, step = 0, next = 0, heat = 0;
@@ -585,10 +595,10 @@ function fx(name, k = 1, delay = 0) {
 
 return { unlock, volumes, play, suspend, ambience, fx };
 })();
-const m16 = (() => {
+const m17 = (() => {
 const { clamp, lerp, smooth, rng, rgb } = m10;
-const { input, held } = m14;
-const { fx } = m15;
+const { input, held } = m15;
+const { fx } = m16;
 const DROP = 0.3, ease = (a, b, z) => { const t = clamp((z - a) / (b - a), 0, 1); return (b - a) * (t ** 3 - t ** 4 / 2) + Math.max(0, z - b); };
 const steep = (z) => DROP * smooth(2.2, 9, z) * (1 - smooth(130, 330, z));
 /** Half-width of the summit ridge; beyond it there is only sky and cloud. */
@@ -935,7 +945,7 @@ const total = (g) => Math.floor(g.score + (g.dist || 0));
 
 return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, SKILLS, canUse, LIMIT, ALL_LINES, newRun, treeRate, say, burst, trickName, airClass, tick, total };
 })();
-const m18 = (() => {
+const m19 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth } = m10;
 
 const MAXV = 24000;
@@ -1283,6 +1293,11 @@ const POWER = {
   ...STAND, hip: [0, 1.035, 0.01], neck: [0, 1.59, 0], hl: [-0.43, 0.98, 0.05], hr: [0.53, 1.42, -0.08], fl: [-0.31, 0.1, 0], fr: [0.31, 0.1, 0], kl: [-0.5, 0, 1], kr: [0.5, 0, 1],
   bc: [0.67, 0.83, 0.02], splay: 0.45, flare: 1.24,
 };
+/** Held with T: bolt upright on the board, facing downhill, arms straight out. */
+const TPOSE = {
+  hip: [0, 1.03, 0], neck: [0, 1.58, 0], psi: 0, head: 0, tilt: 0, hl: [-0.78, 1.495, 0], hr: [0.78, 1.495, 0],
+  fl: [0, 0.12, 0.27], fr: [0, 0.12, -0.27], kl: [-1, 0, 0.2], kr: [1, 0, 0.2], bc: [0, 0.03, 0], bl: [0, 0, 1], bu: [0, 1, 0], straight: 1, // arms fully out, however broad the shoulders
+};
 /** Riding stance. sw blends regular to switch, crouch 0..1, grab 0..1 reaches for the board. */
 function ridePose(crouch, grab, sw, wave = 0) {
   const psi = lerp(0.72, 2.42, sw), F = [Math.sin(psi), 0, Math.cos(psi)], R = [F[2], 0, -F[0]];
@@ -1330,8 +1345,8 @@ function rider(p, ch, skin = {}, hi = 1) {
     const toe = p.bu[1] > 0.5 && !p.ski ? [ch.goofy ? -1 : 1, 0, 0] : p.splay ? norm(add(F, R, s * p.splay)) : F;
     tube(add(foot, toe, -0.07), add(foot, toe, 0.12), 0.07, 0.055, m.boot, 8);
   }
-  for (const [s, hand] of [[-1, p.hl], [1, p.hr]]) {
-    const sh = add(add(p.neck, U, -0.085), R, 0.172 * s * b * w), e = joint(sh, hand, 0.31, 0.3, [s * R[0] * 0.8 - F[0] * 0.4, -0.7, s * R[2] * 0.8 - F[2] * 0.4]);
+  for (const [s, reach] of [[-1, p.hl], [1, p.hr]]) {
+    const sh = add(add(p.neck, U, -0.085), R, 0.172 * s * b * w), hand = p.straight ? add(sh, R, 0.61 * s) : reach, e = joint(sh, hand, 0.31, 0.3, [s * R[0] * 0.8 - F[0] * 0.4, -0.7, s * R[2] * 0.8 - F[2] * 0.4]);
     const d = norm(sub(hand, e)), wrist = add(hand, d, -0.07);
     if (ch.straightSleeves) { // one width from shoulder to glove, no separate cuff
       const sr = ch.straightSleeves * b; tube(sh, e, sr, sr, m.jacket, sg >> 1 | 4); tube(e, add(wrist, d, 0.035), sr, sr, m.jacket, sg >> 1 | 4);
@@ -1383,11 +1398,11 @@ function rider(p, ch, skin = {}, hi = 1) {
   }
 }
 
-return { add, begin, tube, blob, ball, style, flush, solid, setTexture, MAT, CHARACTERS, STAND, POWER, ridePose, goofy, lerpPose, wings, rider };
+return { add, begin, tube, blob, ball, style, flush, solid, setTexture, MAT, CHARACTERS, STAND, POWER, TPOSE, ridePose, goofy, lerpPose, wings, rider };
 })();
-const m17 = (() => {
+const m18 = (() => {
 const { fb, rgb, lerp, clamp, noiseTex, rng, bake } = m10;
-const { begin, flush, tube, blob, ball, rider, solid, ridePose } = m18;
+const { begin, flush, tube, blob, ball, rider, solid, ridePose } = m19;
 
 const SPR = {};
 const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
@@ -1509,7 +1524,7 @@ function buildSprites() {
 
 return { SPR, buildSprites };
 })();
-const m19 = (() => {
+const m20 = (() => {
 const { fb, rgb, mix, clamp, smooth } = m10;
 const BEN = {
   art: [
@@ -1581,11 +1596,11 @@ function head(name, x0, y0, since = -1, alarm = false) {
 
 return { HEAD, head };
 })();
-const m20 = (() => {
+const m21 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth, noiseTex, sprite, soft, rng } = m10;
-const { MPH, hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m16;
-const { SPR } = m17;
-const { begin, rider, flush, STAND, POWER, ridePose, lerpPose, goofy, style, wings, CHARACTERS } = m18;
+const { MPH, hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m17;
+const { SPR } = m18;
+const { begin, rider, flush, STAND, POWER, TPOSE, ridePose, lerpPose, goofy, style, wings, CHARACTERS } = m19;
 const { text, textW, WHITE, GOLD, RED } = m11;
 
 const VIEW = 205, NS = 170;
@@ -1841,6 +1856,7 @@ function player(cam, g, o) {
     if (bl < 1) { pose = lerpPose(STAND, pose, smooth(0, 1, bl)); const br = Math.sin(o.t * 1.7) * 0.006; pose.neck = [pose.neck[0], pose.neck[1] + br * (1 - bl), pose.neck[2]]; }
     tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - (ch.goofy ? -0.1 : 0.1) * bl + p.lean * 0.35 + Math.sin(g.t * 27) * g.wob * 0.4, lean: p.lean + Math.sin(g.t * 21) * g.wob * 0.38, flip: p.flip + pitch + pop, com: 0.75 * clamp(up * 2, 0, 1), s: lerp(ch.size || 1, s, bl) };
   }
+  if (o.tee) { pose = TPOSE; tr.lean = 0; }
   style.plaid = lerp(1, 2.3, bl); style.line = lerp(1, 3.1, bl);
   if (g.blink) for (let i = 0; i < 4; i++) { // after-images between where the rider was and is now
     const a = (1 - g.blink.t / 0.5) * (0.25 + i * 0.13) - 0.08; if (a <= 0) continue;
@@ -1968,15 +1984,16 @@ const { default: lukeBoard } = m8;
 const { default: lukeBase } = m9;
 const { fb, setSize, rect, tint, panel, rgb, clamp, lerp, smooth } = m10;
 const { text, textW, logo, GLYPH, INK, WHITE, GOLD, RED, DIM } = m11;
-const { save, persist, addScore, qualifies, beats, wipeScores, cleanName, DEFAULT_KEYS } = m12;
-const { unlocks, sha256, stretch } = m13;
-const { input, bindInput, clearInput, keyName } = m14;
-const { unlock, play, fx, volumes, ambience, suspend } = m15;
-const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, SKILLS, canUse } = m16;
-const { buildSprites } = m17;
-const { CHARACTERS, setTexture } = m18;
-const { head, HEAD } = m19;
-const { makeCam, LOOKS, ridgeTop, setLight, grade, sky, ground, scene, speech, showroom, skillLight, snowfall, avalanche, mirror } = m20;
+const { save, persist, beats, cleanName, DEFAULT_KEYS } = m12;
+const { sha256, stretch } = m13;
+const { cloud, ask, refresh } = m14;
+const { input, bindInput, clearInput, holdTee, keyName } = m15;
+const { unlock, play, fx, volumes, ambience, suspend } = m16;
+const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, SKILLS, canUse } = m17;
+const { buildSprites } = m18;
+const { CHARACTERS, setTexture } = m19;
+const { head, HEAD } = m20;
+const { makeCam, LOOKS, ridgeTop, setLight, grade, sky, ground, scene, speech, showroom, skillLight, snowfall, avalanche, mirror } = m21;
 
 const cv = document.getElementById('c'), cx = cv.getContext('2d', { alpha: false });
 let img, scale = 1, dpr = 1;
@@ -1990,26 +2007,32 @@ function resize() {
   setSize(W, H); cv.width = W; cv.height = H; cv.style.width = W * scale / dpr + 'px'; cv.style.height = H * scale / dpr + 'px';
   img = new ImageData(new Uint8ClampedArray(fb.px.buffer), W, H);
 }
-const S = { mode: 'title', menu: null, t: 0, mt: 0, g: newRun(1), char: 0, bind: null, deny: 0, hot: null, name: '', rank: -1, entering: false, record: false, sel: 0, card: false, cardT: 0, pw: '', caps: true, wrong: 0, sure: '', sureT: 0, news: [], scroll: 0, wheel: 0, list: null, drag: null };
+const S = { mode: 'title', menu: null, t: 0, mt: 0, g: newRun(1), char: 0, bind: null, deny: 0, hot: null, name: '', rank: -1, entering: false, record: false, sel: 0, card: false, cardT: 0, pw: '', caps: true, sure: '', sureT: 0, news: [], scroll: 0, wheel: 0, list: null, drag: null, step: 'name', pin: '', taken: false, note: '', again: null, req: 0, key: '' };
 let btns = [];
-const go = (mode) => { S.mode = mode; S.scroll = 0; S.mt = 0; S.menu = null; S.sel = 0; };
-const openMenu = (m) => { S.menu = m; S.scroll = 0; S.bind = null; S.sel = 0; fx('blip'); };
+const go = (mode) => { S.req++; S.mode = mode; S.scroll = 0; S.mt = 0; S.menu = null; S.sel = 0; };
+const openMenu = (m) => { if (m === 'scores' && S.menu === 'options') refresh(); S.note = ''; S.menu = m; S.scroll = 0; S.bind = null; S.sel = 0; fx('blip'); };
 const closeMenu = { scores: 'options', lock: 'scores', edit: 'scores' };
 function askPassword() { S.pw = ''; S.caps = true; openMenu('lock'); }
 function tryPassword() {
-  if (S.wrong > 0 || !S.pw) return; const good = unlocks(S.pw); S.pw = '';
-  if (good) { S.sure = ''; openMenu('edit'); fx('trick', 3); } else { S.wrong = 1.5; fx('deny'); } // a short wait slows down guessing
+  if (S.note === 'CHECKING...' || !S.pw) return; const key = stretch(S.pw); S.pw = ''; S.note = 'CHECKING...';
+  ask('/edit', { key, action: 'check' }, (st, d) => {
+    if (S.menu !== 'lock') return;
+    if (st === 200) { S.key = key; S.sure = ''; openMenu('edit'); fx('trick', 3); } else { S.note = trouble(st, d, 'WRONG PASSWORD'); fx('deny'); }
+  });
 }
+const trouble = (st, d, wrong) => (st === 429 ? `TOO MANY TRIES. WAIT ${Math.ceil((d.secs || 60) / 60)} MIN` : st === 403 ? wrong : st ? 'THE SERVER SAID NO' : "CAN'T REACH THE SERVER");
+/** One change to the shared board, for everyone. */
+function edit(action, name) { if (cloud.state === 'busy') return; S.note = ''; ask('/edit', { key: S.key, action, name }, (st, d) => { S.rank = -1; if (st !== 200) { S.note = trouble(st, d, 'WRONG PASSWORD'); fx('deny'); } }); }
 function pwKey(ch) { if (ch === 'DEL') S.pw = S.pw.slice(0, -1); else if (S.pw.length < 24) S.pw += ch; fx('key'); }
 /** Edits need a second press to confirm. */
-function sure(id, fn) { if (S.sure === id && S.sureT > 0) { S.sure = ''; fn(); S.rank = -1; fx('crash'); } else { S.sure = id; S.sureT = 3; fx('blip'); } }
+function sure(id, fn) { if (S.sure === id && S.sureT > 0) { S.sure = ''; fn(); fx('crash'); } else { S.sure = id; S.sureT = 3; fx('blip'); } }
 const playing = () => S.mode === 'run' && !S.menu;
 
 function start() {
   if (!CHARACTERS[S.char].unlocked) { S.deny = 0.5; fx('deny'); return; }
-  S.card = false; clearInput(); S.g = newRun(undefined, CHARACTERS[S.char]); go('intro'); fx('start'); play('none');
+  S.card = false; refresh(); clearInput(); S.g = newRun(undefined, CHARACTERS[S.char]); go('intro'); fx('start'); play('none');
 }
-function retry() { clearInput(); S.g = newRun(undefined, CHARACTERS[S.char]); go('intro'); S.mt = 0.7; fx('start'); play('none'); }
+function retry() { refresh(); clearInput(); S.g = newRun(undefined, CHARACTERS[S.char]); go('intro'); S.mt = 0.7; fx('start'); play('none'); }
 function toTitle() { clearInput(); S.g = newRun(1); go('title'); play('title'); fx('blip'); }
 function pick(d) { S.char = (S.char + d + CHARACTERS.length) % CHARACTERS.length; fx('blip'); }
 function toggleCard() { S.card = !S.card; fx('blip'); }
@@ -2018,9 +2041,23 @@ const marks = (g) => ({ air: g.high, dist: g.dist, tricks: g.trickPts });
 function finish() {
   const g = S.g, sc = total(g);
   save.runs++; save.meters += g.dist; S.record = sc > save.best; S.news = beats(marks(g)); save.best = Math.max(save.best, sc); persist();
-  S.name = save.name; S.rank = -1; S.entering = qualifies(sc, marks(g)); go('over'); if (S.record) fx('record');
+  S.name = save.name; S.rank = -1; go('over'); S.entering = sc > 0; S.step = 'name'; S.pin = S.note = ''; if (S.record) fx('record');
 }
-function submit() { const n = cleanName(S.name).trim(); if (!n) { fx('deny'); return; } save.name = n; S.rank = addScore(n, total(S.g), marks(S.g)); scrollTo(S.rank - ROWS + 1); S.entering = false; S.mt = 0; S.sel = 0; fx('trick', 3); }
+function submit() { const n = cleanName(S.name).trim().replace(/ +/g, ' '); if (!n) { fx('deny'); return; } save.name = n; persist(); talk('/name', { name: n }, submit, (st, d) => { S.taken = !!d.taken; S.pin = ''; S.step = 'pin'; }); }
+function skip() { S.req++; S.entering = false; S.mt = 0; S.sel = 0; fx('blip'); }
+/** Talks to the server unless the player has moved on by the time it answers. again is what RETRY repeats. */
+function talk(path, body, again, done) {
+  const id = ++S.req; S.step = 'busy'; S.note = '';
+  ask(path, body, (st, d) => { if (id !== S.req) return; if (st === 0 || st === 400 || st === 404) { S.step = 'fail'; S.again = st ? null : again; S.note = st ? "THAT SCORE WASN'T ACCEPTED" : "CAN'T REACH THE SCOREBOARD"; fx('deny'); } else done(st, d); });
+}
+function sendScore() {
+  if (S.pin.length < 4) { fx('deny'); return; } const g = S.g;
+  talk('/score', { name: save.name, pin: S.pin, score: total(g), ...marks(g), secs: Math.round(g.t) }, sendScore, (st, d) => {
+    if (st === 200) { S.pin = ''; S.rank = d.rank; scrollTo(S.rank - ROWS + 1); S.entering = false; S.mt = 0; S.sel = 0; fx('trick', 3); return; }
+    S.pin = ''; S.step = 'pin'; S.taken = S.taken || st === 403; S.note = trouble(st, d, d.left ? `WRONG PIN. ${d.left} ${d.left === 1 ? 'TRY' : 'TRIES'} LEFT` : 'WRONG PIN'); fx('deny');
+  });
+}
+function pinKey(ch) { if (ch === 'DEL') { if (!S.pin) { S.step = 'name'; S.note = ''; } S.pin = S.pin.slice(0, -1); } else if (S.pin.length < 4) S.pin += ch; fx('key'); }
 function type(ch) { if (ch === 'DEL') S.name = S.name.slice(0, -1); else if (ch === 'OK') return submit(); else if (S.name.length < 10) S.name = cleanName(S.name + ch); fx('key'); }
 function btn(label, x, y, fn, { k = 1, align = 0.5, c = WHITE, pad = 6, w = 0, box = false, nav = true } = {}) {
   const tw = Math.max(w, textW(label, k)), x0 = Math.round(x - tw * align), b = { x: x0 - pad, y: y - pad, w: tw + pad * 2, h: 7 * k + pad * 2, fn, nav };
@@ -2100,14 +2137,19 @@ function slider(b, y, label, key) {
 }
 const tall = (m) => m.toFixed(1) + 'M';
 const ROWS = 8; // players in view at once; the rest scroll
-const scrollTo = (n) => { S.scroll = clamp(Math.round(n), 0, Math.max(0, save.scores.length - ROWS)); };
+const scrollTo = (n, rows = S.list?.rows || ROWS) => { S.scroll = clamp(Math.round(n), 0, Math.max(0, save.scores.length - rows)); };
+/** Sets up scrolling for a list of players, with its bar at the right edge. */
+function scroller(x, w, y, rows, dy) {
+  S.list = null; scrollTo(S.scroll, rows); const n = save.scores.length, more = n - rows; if (more <= 0) return;
+  S.list = { x, y: y - 4, w, h: rows * dy, dy, rows }; const h = rows * dy - 6, k = Math.max(8, Math.round(h * rows / n));
+  rect(x + w - 6, y - 1, 3, h, rgb(36, 56, 100)); rect(x + w - 6, y - 1 + Math.round((h - k) * S.scroll / more), 3, k, rgb(150, 196, 255));
+}
 function scoreRows(x, w, y, dy) {
-  const cA = x + w - (save.scores.length > ROWS ? 12 : 10), cD = cA - (w < 320 ? 46 : 56), cS = cD - (w < 320 ? 62 : 74), cN = x + (w < 320 ? 24 : 32), top = (k) => Math.max(1e-9, ...save.scores.map((s) => s[k] || 0));
-  if (!save.scores.length) text('NO RUNS YET. GO BOMB IT!', x + w / 2, y + dy * 3, DIM, { align: 0.5 });
+  const cA = x + w - (save.scores.length > ROWS ? 12 : 10), cD = cA - (w < 320 ? 46 : 56), cS = cD - (w < 320 ? 62 : 74), cN = x + (w < 320 ? 28 : 32), top = (k) => Math.max(1e-9, ...save.scores.map((s) => s[k] || 0));
+  if (!save.scores.length) text(cloud.state === 'busy' ? 'LOADING...' : cloud.state === 'off' ? "CAN'T REACH THE SCOREBOARD" : 'NO RUNS YET. GO BOMB IT!', x + w / 2, y + dy * 3, DIM, { align: 0.5 });
   text('NAME', cN, y, DIM); text('SCORE', cS, y, DIM, { align: 1 }); text('DIST', cD, y, DIM, { align: 1 }); text('AIR', cA, y, DIM, { align: 1 });
   rect(x + 10, y + 11, w - 20, 1, rgb(84, 116, 176)); y += 17;
-  scrollTo(S.scroll); const more = save.scores.length - ROWS; S.list = more > 0 ? { x, y: y - 4, w, h: ROWS * dy, dy } : null;
-  if (more > 0) { const h = ROWS * dy - 6, k = Math.round(h * ROWS / save.scores.length); rect(x + w - 6, y - 1, 3, h, rgb(36, 56, 100)); rect(x + w - 6, y - 1 + Math.round((h - k) * S.scroll / more), 3, k, rgb(150, 196, 255)); }
+  scroller(x, w, y, ROWS, dy);
   save.scores.forEach((s, i) => {
     if (i < S.scroll || i >= S.scroll + ROWS) return;
     const c = i === S.rank ? GOLD : i ? WHITE : [rgb(255, 244, 190), rgb(250, 196, 90)], Y = y + (i - S.scroll) * dy;
@@ -2117,6 +2159,7 @@ function scoreRows(x, w, y, dy) {
   [['tricks', 'BEST TRICKS', num], ['dist', 'LONGEST DISTANCE', (v) => num(v) + 'M'], ['air', 'HIGHEST JUMP', tall]].forEach(([k, label, f], i) => {
     const r = save.rec[k]; text(`${label}: ${r.v ? r.name + ' ' + f(r.v) : '-'}`, x + w / 2, y + dy * ROWS + 6 + i * 12, r.v ? GOLD : DIM, { align: 0.5 });
   });
+  if (cloud.state === 'off' && save.scores.length) text('OFFLINE: THIS MAY BE OUT OF DATE', x + w / 2, y + dy * ROWS + 43, RED, { align: 0.5 });
 }
 function menuUI() {
   const W = fb.w, m = S.menu;
@@ -2142,18 +2185,20 @@ function menuUI() {
     const b = box('SCOREBOARD', 340, 310); scoreRows(b.x, b.w, b.y + 38, 17);
     text(`RUNS ${num(save.runs)}   TOTAL ${num(save.meters / 1000)}KM`, W / 2, b.y + b.h - 38, DIM, { align: 0.5 }); btn('BACK', W / 2 - 60, b.y + b.h - 20, () => openMenu('options')); btn('EDIT', W / 2 + 60, b.y + b.h - 20, askPassword);
   } else if (m === 'lock') {
-    const b = box('EDIT SCOREBOARD', 340, 236), y0 = b.y + 38; text(S.wrong > 0 ? 'WRONG PASSWORD' : 'PASSWORD', W / 2, y0, S.wrong > 0 ? RED : DIM, { align: 0.5 });
+    const b = box('EDIT SCOREBOARD', 340, 236), y0 = b.y + 38; text(S.note || 'PASSWORD', W / 2, y0, S.note && S.note !== 'CHECKING...' ? RED : DIM, { align: 0.5 });
     rect(W / 2 - 124, y0 + 13, 248, 18, rgb(8, 16, 42)); for (let i = 0; i < S.pw.length; i++) rect(W / 2 - S.pw.length * 5 + i * 10 + 2, y0 + 19, 6, 6, rgb(255, 220, 90));
     const step = Math.min(32, (b.w - 14) / 10); ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL!', 'ZXCVBNM?-.'].forEach((r, j) => [...r].forEach((c, i) => btn(c, W / 2 + (i - 4.5) * step, y0 + 44 + j * 24, () => pwKey(S.caps ? c : c.toLowerCase()), { k: 2, pad: 4, nav: false })));
     const y = b.y + b.h - 20; btn('BACK', b.x + 14, y, () => openMenu('scores'), { align: 0, nav: false }); btn(S.caps ? 'CAPS ON' : 'CAPS OFF', W / 2 - 40, y, () => { S.caps = !S.caps; fx('key'); }, { c: S.caps ? GOLD : DIM, nav: false }); btn('DEL', W / 2 + 50, y, () => pwKey('DEL'), { nav: false }); btn('OK', b.x + b.w - 14, y, tryPassword, { align: 1, c: GOLD, nav: false });
   } else if (m === 'edit') {
-    const b = box('EDIT SCOREBOARD', 340, 310); let y = b.y + 44; const cR = b.x + b.w - 12, ask = (id) => S.sure === id && S.sureT > 0;
+    const b = box('EDIT SCOREBOARD', 340, 310); let y = b.y + 48; const cR = b.x + b.w - 14, ask = (id) => S.sure === id && S.sureT > 0;
+    text(S.note || (cloud.state === 'busy' ? 'SAVING...' : 'CHANGES APPLY FOR EVERYONE'), W / 2, b.y + 32, S.note ? RED : DIM, { align: 0.5 });
     if (!save.scores.length) text('NO PLAYERS', W / 2, y + 40, DIM, { align: 0.5 });
-    for (const s of [...save.scores]) {
+    scroller(b.x, b.w, y, 11, 20);
+    for (const s of save.scores.slice(S.scroll, S.scroll + 11)) {
       text(s.name, b.x + 12, y); if (b.w > 320) text(num(s.score), b.x + 190, y, DIM, { align: 1 });
-      const z = 'Z' + s.name, r = 'R' + s.name; btn(ask(z) ? 'SURE?' : 'RESET', cR - 62, y, () => sure(z, () => wipeScores(s.name, true)), { align: 1, c: ask(z) ? RED : WHITE, w: 40, pad: 5 }); btn(ask(r) ? 'SURE?' : 'REMOVE', cR, y, () => sure(r, () => wipeScores(s.name)), { align: 1, c: ask(r) ? RED : WHITE, w: 48, pad: 5 }); y += 20;
+      const z = 'Z' + s.name, r = 'R' + s.name; btn(ask(z) ? 'SURE?' : 'RESET', cR - 62, y, () => sure(z, () => edit('reset', s.name)), { align: 1, c: ask(z) ? RED : WHITE, w: 40, pad: 5 }); btn(ask(r) ? 'SURE?' : 'REMOVE', cR, y, () => sure(r, () => edit('remove', s.name)), { align: 1, c: ask(r) ? RED : WHITE, w: 48, pad: 5 }); y += 20;
     }
-    btn('DONE', b.x + 14, b.y + b.h - 20, () => openMenu('scores'), { align: 0 }); if (save.scores.length) btn(ask('ALL') ? 'SURE? ERASES EVERYONE' : 'RESET ALL PLAYERS', cR, b.y + b.h - 20, () => sure('ALL', () => wipeScores(null)), { align: 1, c: RED });
+    btn('DONE', b.x + 14, b.y + b.h - 20, () => openMenu('scores'), { align: 0 }); if (save.scores.length) btn(ask('ALL') ? 'SURE? ERASES EVERYONE' : 'RESET ALL PLAYERS', cR, b.y + b.h - 20, () => sure('ALL', () => edit('clear')), { align: 1, c: RED });
   } else if (m === 'pause') {
     const b = box('PAUSED', 220, 160); btn('RESUME', W / 2, b.y + 50, () => pause(false), { k: 2 }); btn('OPTIONS', W / 2, b.y + 86, () => openMenu('options')); btn('RESTART', W / 2, b.y + 108, retry); btn('QUIT', W / 2, b.y + 130, toTitle);
   }
@@ -2205,16 +2250,25 @@ function overUI() {
   text(S.record ? 'NEW BEST!' : 'BEST ' + num(save.best), W / 2, y, S.record ? GOLD : DIM, { align: 0.5 }); y += 15;
   text(`${num(g.dist)}M  ${input.touch ? '' : `${g.tricks} TRICK${g.tricks === 1 ? '' : 'S'}  `}${g.wipes} WIPEOUT${g.wipes === 1 ? '' : 'S'}`, W / 2, y, WHITE, { align: 0.5 }); y += 13;
   text(S.news.length ? 'NEW RECORD: ' + S.news.map((k) => ({ air: 'JUMP', dist: 'DISTANCE', tricks: 'TRICKS' }[k])).join(' + ') : `HIGHEST JUMP ${tall(g.high)}${input.touch ? '' : '  TRICK SCORE ' + num(g.trickPts)}`, W / 2, y, S.news.length ? GOLD : DIM, { align: 0.5 }); y += 16;
-  if (S.entering) {
+  if (S.entering && S.step !== 'name') {
+    const pin = S.step === 'pin'; text(pin ? (S.taken ? 'ENTER THE PIN FOR ' : 'CHOOSE A 4-DIGIT PIN FOR ') + save.name : S.step === 'busy' ? 'CONNECTING...' : 'SCORE NOT SAVED', W / 2, y, GOLD, { align: 0.5 }); y += 15;
+    if (S.note) text(S.note, W / 2, y, RED, { align: 0.5 }); else if (pin) text(S.taken ? 'NOT YOU? DEL TO CHANGE NAME' : "YOU'LL NEED IT NEXT TIME", W / 2, y, DIM, { align: 0.5 }); y += 17;
+    if (pin) {
+      for (let i = 0; i < 4; i++) { const x = W / 2 - 52 + i * 27; rect(x, y, 22, 24, rgb(8, 16, 42)); if (S.pin[i] !== undefined) { if (S.taken) rect(x + 7, y + 8, 8, 8, rgb(255, 220, 90)); else text(S.pin[i], x + 4, y + 5, WHITE, { k: 2 }); } else if (i === S.pin.length && S.t % 0.6 < 0.3) rect(x + 4, y + 19, 14, 2, rgb(255, 220, 90)); } y += 34;
+      ['123', '456', '789', '0'].forEach((r, j) => [...r].forEach((c, i) => btn(c, W / 2 + (r.length > 1 ? i - 1 : 0) * 44, y + j * 24, () => pinKey(c), { k: 2, pad: 5, w: 26, nav: false })));
+    }
+    const by = b.y + b.h - 24; btn('SKIP', W / 2 - 92, by, skip, { k: 2, c: DIM, nav: false });
+    if (pin) { btn('DEL', W / 2, by, () => pinKey('DEL'), { k: 2, nav: false }); btn('OK', W / 2 + 84, by, sendScore, { k: 2, c: S.pin.length === 4 ? GOLD : DIM, nav: false }); } else if (S.step === 'fail' && S.again) btn('RETRY', W / 2 + 70, by, () => S.again(), { k: 2, c: GOLD, nav: false });
+  } else if (S.entering) {
     text('ENTER YOUR NAME', W / 2, y, GOLD, { align: 0.5 }); y += 15;
     for (let i = 0; i < 10; i++) { const x = W / 2 - 80 + i * 16; text(S.name[i] || '_', x + 1, y, i === S.name.length && S.t % 0.6 < 0.3 ? GOLD : WHITE, { k: 2 }); } y += 30;
     const step = Math.min(34, (b.w - 12) / 9), rows = ['ABCDEFGHI', 'JKLMNOPQR', 'STUVWXYZ0', '123456789'];
     rows.forEach((r, j) => [...r].forEach((c, i) => btn(c, W / 2 + (i - 4) * step, y + j * 26, () => type(c), { k: 2, pad: 5, nav: false })));
-    y += 4 * 26 + 6; btn('DEL', W / 2 - 60, y, () => type('DEL'), { k: 2, nav: false }); btn('OK', W / 2 + 60, y, submit, { k: 2, c: GOLD, nav: false });
+    const by = b.y + b.h - 24; btn('SKIP', W / 2 - 92, by, skip, { k: 2, c: DIM, nav: false }); btn('DEL', W / 2, by, () => type('DEL'), { k: 2, nav: false }); btn('OK', W / 2 + 84, by, submit, { k: 2, c: GOLD, nav: false });
   } else { scoreRows(b.x, b.w, y, 15); btn('BOMB AGAIN', W / 2 - 66, b.y + b.h - 22, retry, { c: GOLD, k: W < 340 ? 1 : 1 }); btn('TITLE', W / 2 + 76, b.y + b.h - 22, toTitle); }
 }
 function update(dt) {
-  S.t += dt; S.deny = Math.max(0, S.deny - dt); S.wrong = Math.max(0, S.wrong - dt); S.sureT = Math.max(0, S.sureT - dt); S.cardT = lerp(S.cardT, S.card ? 1 : 0, 1 - Math.exp(-9 * dt)); if (Math.abs(S.cardT - (S.card ? 1 : 0)) < 0.002) S.cardT = S.card ? 1 : 0; if (S.menu) { ambience(0, 0, 0); return; }
+  S.t += dt; S.deny = Math.max(0, S.deny - dt); S.sureT = Math.max(0, S.sureT - dt); S.cardT = lerp(S.cardT, S.card ? 1 : 0, 1 - Math.exp(-9 * dt)); if (Math.abs(S.cardT - (S.card ? 1 : 0)) < 0.002) S.cardT = S.card ? 1 : 0; if (S.menu) { ambience(0, 0, 0); return; }
   S.mt += dt; const g = S.g, p = g.p;
   if (S.mode === 'intro') {
     g.t += dt; if (S.mt > 1.9) { p.v = Math.min(20, p.v + dt * 13); p.z += p.v * dt; p.y = worldY(p.z); }
@@ -2222,6 +2276,7 @@ function update(dt) {
     if (S.mt > 2.5) play('run');
     if (S.mt > 3.4) { S.mode = 'run'; S.mt = 0; clearInput(); }
   } else if (S.mode === 'run') {
+    holdTee(dt);
     tick(g, dt); const near = clamp(1 - g.gap / 90, 0, 1);
     ambience(0.12 + near * near * 0.7, p.v / 40, p.air ? 0 : Math.min(1, Math.abs(p.vx - g.wind) / 12), near, 1, stageOf(p.z), smooth(0, 220, Math.max(0, p.z) % STAGE));
     if (g.dead) { go('buried'); play('none'); fx('buried'); }
@@ -2239,7 +2294,7 @@ function draw() {
   cam.cx += (Math.random() - 0.5) * sh * 2; cam.gy += (Math.random() - 0.5) * sh * 2;
   setLight(g.p.z, S.t, S.mode === 'run' ? g.p.v : 2);
   sky(cam, S.t, S.mode === 'title' || S.mode === 'intro' ? drawLogo : null);
-  ground(cam, g); scene(cam, g, { char: S.char, pose, t: S.t });
+  ground(cam, g); scene(cam, g, { char: S.char, pose, t: S.t, tee: S.mode === 'run' && input.tee > 0 });
   let av = 0;
   if (S.mode === 'intro') av = 0.17 * smooth(0.9, 1.7, t) * (1 - smooth(2.3, 3.4, t)); else if (S.mode === 'run') av = 0.34 * Math.pow(clamp(1 - g.gap / 32, 0, 1), 1.2); else if (S.mode === 'buried') av = lerp(0.34, 1.05, smooth(0, 1.3, t)); else if (S.mode === 'over') av = 1;
   avalanche(av, S.t); grade(); if (S.mode === 'run') skillLight(cam, g, save.shake && !S.menu);
@@ -2261,7 +2316,7 @@ bindInput(cv, {
   key(e) {
     const c = e.code; input.touch = false;
     if (S.bind) { if (c !== 'Escape') { const o = Object.keys(save.keys).find((k) => save.keys[k] === c); if (o) save.keys[o] = save.keys[S.bind]; save.keys[S.bind] = c; persist(); } S.bind = null; fx('blip'); return true; }
-    if (S.mode === 'over' && S.entering && !S.menu) { if (S.mt < 0.4) return true; if (c === 'Enter') submit(); else if (c === 'Backspace') type('DEL'); else if (/^[a-z0-9 ]$/i.test(e.key)) type(e.key); else return false; return true; }
+    if (S.mode === 'over' && S.entering && !S.menu) { if (S.mt < 0.4) return true; if (c === 'Escape') skip(); else if (S.step === 'busy') return true; else if (S.step === 'fail') { if (c === 'Enter' && S.again) S.again(); } else if (S.step === 'pin') { if (c === 'Enter') sendScore(); else if (c === 'Backspace') pinKey('DEL'); else if (/^[0-9]$/.test(e.key)) pinKey(e.key); } else if (c === 'Enter') submit(); else if (c === 'Backspace') type('DEL'); else if (/^[a-z0-9 ]$/i.test(e.key)) type(e.key); else return false; return true; }
     if (S.menu === 'lock') { if (c === 'Enter') tryPassword(); else if (c === 'Backspace') pwKey('DEL'); else if (c === 'Escape') openMenu('scores'); else if (/^[ -~]$/.test(e.key)) pwKey(e.key); else return false; return true; }
     if (S.menu || S.mode === 'over') {
       if (S.mode === 'over' && !S.menu && S.mt < 0.4) return true;
@@ -2293,8 +2348,8 @@ function loop(now) {
   draw();
 }
 function boot() {
-  resize(); buildSprites(); cv.focus();
-  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, qualifies, beats, SKILLS, sha256, stretch, wipeScores, fx, hold: false };
+  resize(); buildSprites(); cv.focus(); refresh();
+  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, beats, SKILLS, sha256, stretch, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase });
