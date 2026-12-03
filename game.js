@@ -690,7 +690,7 @@ function burst(g, x, y, z, n, sp, up = 2, c = 0) {
   for (let i = 0; i < n && g.parts.length < 260; i++) g.parts.push({ x, y, z, vx: (Math.random() - 0.5) * sp, vy: Math.random() * up + 0.6, vz: g.p.v * 0.75 + (Math.random() - 0.5) * sp, r: 0.08 + Math.random() * 0.2, c, t: 0, life: 0.4 + Math.random() * 0.5 });
 }
 function wipeout(g, why) {
-  const p = g.p; if (p.wipe > 0 || p.safe > 0) return false;
+  const p = g.p; if (p.wipe > 0 || p.safe > 0 || (p.flew && p.air)) return false; // nothing can touch an angel between takeoff and landing
   p.wipe = 1.5; p.tumble = 0; p.combo = 0; g.combo = 0; g.wipes++; g.shake = 1;
   p.yawT = p.yaw; p.gSpin = 0; g.wob = g.wobT = 0;
   if (g.on > 0) { g.on = 0; g.cd = SKILLS[g.skill].crash || SKILLS[g.skill].cd; }
