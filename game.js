@@ -467,7 +467,7 @@ const CRASHED = ['WHO PUT THAT THERE?', 'I MEANT TO DO THAT', 'THE TREE STARTED 
 const CRASH_INTO = { tree: ['SORRY, SIR', 'NICE TREE', 'TREE 1, ME 0'], log: ['FLOOR IS LOG', 'THAT LOG CAME FAST'], fence: ['CAUGHT A BIG ONE', 'AM I A FISH NOW?'], moose: ['NICE HORSE', 'BIG DOG!'], wave: ['WAS THAT THUNDER?', 'MY EYEBROWS!', 'DO THAT AGAIN!'], skier: ['KEVIN?!', 'OH HI, STEVE', 'WE SHOULD EXCHANGE INFO'] };
 const BACKWARDS = ['WHY IS IT GOING AWAY?', 'I CAN SEE MY CAR!', 'AM I WINNING?'], STOPPED = ['SELFIE TIME', 'IS THIS THE LINE?', 'JUST RESTING', 'ANYONE GOT WIFI?'];
 const ALL_LINES = ['OOF!', ...LINES, ...CRASHED, ...Object.values(CRASH_INTO).flat(), ...BACKWARDS, ...STOPPED];
-/** Lindsay's. The trees on the slope are spruces. Keep these true. */
+/** Brooke's. The trees on the slope are spruces. Keep these true. */
 const TREE_FACTS = ['SPRUCE CONES HANG DOWN. FIR CONES STAND UP!', 'SPRUCE NEEDLES ARE SQUARE. ROLL ONE AND SEE!', 'CONIFERS ARE OLDER THAN THE DINOSAURS', 'ONE SPRUCE IN SWEDEN HAS ROOTS OVER 9,500 YEARS OLD', 'DROOPY BRANCHES LET THE SNOW SLIDE RIGHT OFF', 'SAILORS DRANK SPRUCE BEER TO FIGHT SCURVY',
   'LOTS OF GUITARS HAVE SPRUCE TOPS', 'NEEDLES WEAR A COAT OF WAX TO SAVE WATER', 'EVERGREENS DO DROP NEEDLES. JUST NOT ALL AT ONCE', 'A SPRUCE NEEDLE CAN LAST FOR YEARS', 'CONES OPEN WHEN IT IS DRY AND CLOSE WHEN IT IS WET', 'CONIFER MEANS CONE BEARER', 'THE TALLEST TREE ON EARTH IS A CONIFER: A COAST REDWOOD',
   'CONIFERS HAVE NO FLOWERS. THE WIND CARRIES THEIR POLLEN', 'PEOPLE USED TO CHEW SPRUCE GUM', 'SPRUCE ROOTS ARE SHALLOW BUT SPREAD WIDE', "THE WRIGHT BROTHERS' PLANE WAS MOSTLY SPRUCE", 'RED SQUIRRELS STASH SPRUCE CONES FOR WINTER', 'STICKY RESIN IS LIKE A BANDAGE FOR TREES', "BLUE SPRUCE IS COLORADO'S STATE TREE", 'SNOW AROUND A TRUNK CAN HIDE A DEEP HOLE. CAREFUL!'];
@@ -704,13 +704,13 @@ function skills(g, dt) {
 const ICE = [rgb(226, 246, 255), rgb(160, 220, 255), rgb(96, 182, 255), rgb(52, 136, 240), rgb(34, 92, 206)], LEAF = [rgb(46, 110, 62), rgb(96, 168, 84), rgb(170, 214, 120)], FLAME = [rgb(255, 70, 20), rgb(255, 130, 24), rgb(255, 206, 70)];
 
 const hugging = (g) => g.skill === 'hug' && (g.on > 0 || g.calm > 0);
-/** Trees near Lindsay shuffle aside and bend over, then spring back once she is past. q.lean is how far, in metres, and the trunk moves 0.45 of it. */
+/** Trees near Brooke shuffle aside and bend over, then spring back once she is past. q.lean is how far, in metres, and the trunk moves 0.45 of it. */
 function makeWay(g, o, dt) {
   const p = g.p, d = o.z - p.z, near = hugging(g) && p.wipe <= 0 && d > -2.5 && d < 3 + p.v * 0.5; if (!near && !o.lean) return;
   if (!o.side) o.side = Math.sign(o.x - p.x) || 1; const want = near ? o.side * clamp(2.6 - o.side * (o.x - p.x), 0, 4) : 0;
   o.lv = (o.lv || 0) + ((want - (o.lean || 0)) * 110 - (o.lv || 0) * (near ? 17 : 6)) * dt; o.lean = (o.lean || 0) + o.lv * dt; if (!near && Math.abs(o.lean) + Math.abs(o.lv) < 0.02) { o.lean = o.lv = 0; o.side = 0; }
 }
-/** Every half minute or so, in a quiet moment, Lindsay shares something about trees. */
+/** Every half minute or so, in a quiet moment, Brooke shares something about trees. */
 function chat(g, dt) {
   const p = g.p, w = g.words; g.calm = Math.max(0, g.calm - dt); if (w && (w.t += dt) > w.life) g.words = null; if (!g.facts) return;
   g.factIn -= dt; if (g.factIn < 0 && !g.words && !p.air && p.wipe <= 0 && p.safe <= 0 && g.gap > 22 && !g.on && !g.msgs.length) { speak(g, fact()); g.factIn = 26 + Math.random() * 8; }
@@ -1632,7 +1632,7 @@ const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', chinStrap: tru
     stats: { top: 4, trick: 5, turn: 6, jump: 10 }, skill: { id: 'angel', name: 'SNOW ANGEL', text: 'GROWS WINGS OF ICE AND GLIDES OVER EVERYTHING FOR A FEW SECONDS.' } },
   { name: 'LUKE', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1, skin: LUKE, size: 0.985, bulk: 1.03, long: true, straightSleeves: 0.098, softHood: true, hood: 1.1,
     stats: { top: 5, trick: 6, turn: 7, jump: 7 }, skill: { id: 'kami', name: 'KAMIKAZE', text: 'WHEEEE!' } },
-  { name: 'LINDSAY', unlocked: false, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.97, size: 0.955, bulk: 0.95, shoulders: 0.89, straightSleeves: 0.094, ponytail: { len: 0.8, out: 0.02, loose: true, sweep: 1 }, hood: 1.1,
+  { name: 'BROOKE', unlocked: false, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.97, size: 0.955, bulk: 0.95, shoulders: 0.89, straightSleeves: 0.094, ponytail: { len: 0.8, out: 0.02, loose: true, sweep: 1 }, hood: 1.1,
     skin: { helmet: solid(40, 40, 46) }, facts: true,
     stats: { top: 6, trick: 4, turn: 8, jump: 7 }, skill: { id: 'hug', name: 'TREE HUGGER', text: 'FOR 10 SECONDS TREES BEND OUT OF HER WAY, AND EVERY ONE SHE BRUSHES PAST IS WORTH 15 POINTS.' } },
   ...['mohawk', 'cowboy', 'bunny', 'horns', 'afro', 'cap'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [0.92, 1.08, 0.94, 1.16, 1, 1.05][i] }))];
@@ -2005,7 +2005,7 @@ const HERO = {
   DALLIN: { glow: [176, 180, 194], matte: true, free: [-0.44, 0.83, 0.12], fist: 'fist', body: 'std', head: -0.14, tip: -0.03, boot: [30, 30, 33], sole: [15, 15, 17], lace: [62, 62, 67], pants: [23, 23, 26], trim: [40, 40, 44], pop: [40, 40, 44] },
   JAMAY: { glow: [204, 120, 255], free: [-0.235, 0.9, 0.12], fist: 'hip', body: 'baggy', head: 0.2, tip: 0.09, boot: [74, 62, 92], sole: [232, 232, 240], lace: [190, 140, 255], pants: [228, 230, 242], trim: [168, 120, 240], pop: [168, 120, 240] },
   CIARA: { glow: [188, 240, 255], free: [-0.46, 1.6, 0.1], fist: 'wave', body: 'std', head: -0.18, tip: -0.08, boot: [58, 60, 74], sole: [240, 240, 244], lace: [130, 214, 255], pants: [52, 56, 76], trim: [108, 200, 244], pop: [108, 200, 244] },
-  LINDSAY: { glow: [96, 118, 170], free: [-0.27, 0.93, 0.06], fist: 'hip', body: 'std', head: 0.14, tip: 0.05, boot: [60, 60, 70], sole: [230, 230, 236], lace: [200, 200, 210], pants: [60, 62, 74], trim: [200, 200, 210], pop: [200, 200, 210] }, // still locked: only her outline shows
+  BROOKE: { glow: [96, 118, 170], free: [-0.27, 0.93, 0.06], fist: 'hip', body: 'std', head: 0.14, tip: 0.05, boot: [60, 60, 70], sole: [230, 230, 236], lace: [200, 200, 210], pants: [60, 62, 74], trim: [200, 200, 210], pop: [200, 200, 210] }, // still locked: only her outline shows
   LUKE: { glow: [255, 142, 52], free: [-0.4, 1.83, 0.04], fist: 'fist', body: 'long', head: 0.1, tip: 0.06, boot: [40, 41, 50], sole: [120, 92, 62], lace: [255, 142, 52], pants: [44, 46, 58], trim: [255, 142, 52], pop: [214, 168, 80] },
 };
 
@@ -2121,7 +2121,7 @@ function hero(ch, t, pose = heroPose(ch)) {
     for (const s of [-1, 1]) { blob(add(add(add(hc, hr, s * 0.118), hu, -0.062), hz, -0.012), hz, hu, hr, 0.052, 0.058, 0.026, INKY, 12, 8); const q = add(add(add(hc, hr, s * 0.126), hu, 0.074), hz, 0.02); blob(q, hz, hu, hr, 0.034, 0.02, 0.012, trim, 8, 6); } // ear pads, side badge
     tube(add(add(hc, hu, 0.128), hz, -0.055), add(add(hc, hu, 0.146), hz, 0.02), 0.016, 0.016, shade(m.helmet, 0.6), 6);
     if (ch.ponytail) { // gathered under the helmet, swinging a little: a tight braid, or loose in a ponytail
-      const hairs = { JAMAY: [112, 80, 58], CIARA: [226, 184, 112], LINDSAY: [84, 54, 36] }[name], braid = !ch.ponytail.loose, n = braid ? (name === 'JAMAY' ? 13 : 10) : 5, fly = pose.fly || 0, side = ch.ponytail.sweep || 0; let q = add(add(hc, hz, -0.125), hu, -0.08); const root = q;
+      const hairs = { JAMAY: [112, 80, 58], CIARA: [226, 184, 112], BROOKE: [84, 54, 36] }[name], braid = !ch.ponytail.loose, n = braid ? (name === 'JAMAY' ? 13 : 10) : 5, fly = pose.fly || 0, side = ch.ponytail.sweep || 0; let q = add(add(hc, hz, -0.125), hu, -0.08); const root = q;
       for (let i = 0; i < n; i++) {
         const k = i / n, sway = Math.sin(t * (show ? 2.7 : 11) - i * (braid ? 0.35 : 0.5)) * (0.003 + fly * 0.003) * i, drop = braid ? 0.031 : 0.042;
         const nx = add(add(add(q, hu, -drop * (1 - side * (1.05 - k * 0.75)) + fly * 0.022 + side * Math.sin(t * 2.7 - i * 0.6) * 0.005), hz, (i < 2 ? -0.02 : -0.003) - fly * (braid ? 0.026 : 0.034)), hr, sway - side * 0.05);
@@ -3027,7 +3027,7 @@ function drawLogo() {
 /** The arrows sit clear of the longest name on the roster, so they never move while browsing. */
 function picker(W, y) {
   const longest = (k) => Math.max(...CHARACTERS.map((c) => textW(c.name, k))) / 2 + 24, k = longest(2) + 12 > W / 2 ? 1 : 2, off = Math.ceil(longest(k));
-  return { k, off, y: W / 2 - off - 16 < 22 + textW('CREDITS') ? y - 26 : y }; // no room beside CREDITS and the gear: go above them
+  return { k, off, y: W / 2 - off - 8 < 18 + textW('CREDITS') ? y - 26 : y }; // no room beside CREDITS and the gear: go above them
 }
 function wrap(s, n) { if (s.includes('\n')) return s.split('\n').flatMap((l) => wrap(l, n)); const out = ['']; for (const w of s.split(' ')) { const l = out[out.length - 1]; if (l && l.length + w.length + 1 > n) out.push(w); else out[out.length - 1] = l ? l + ' ' + w : w; } return out; }
 /** How to set off a rider's skill on this device. */
