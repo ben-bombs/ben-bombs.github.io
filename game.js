@@ -186,7 +186,7 @@ function clearInput() { input.down.clear(); fingers.clear(); input.steer = input
 const tee = (c) => c === 'KeyT' && !Object.values(save.keys).includes(c);
 function holdTee(dt) { input.tee = [...input.down].some(tee) ? 0.3 : Math.max(0, input.tee - dt); }
 
-/** handlers: {playing(), key(e) -> handled, tap(x, y), move(x, y), any(), resume()} in CSS pixels. */
+/** handlers: {playing(), key(e) -> handled, tap(x, y, id), move(x, y, id), release(id), any(), resume()} in CSS pixels. */
 function bindInput(el, h) {
   addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -208,12 +208,12 @@ function bindInput(el, h) {
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault(); el.focus(); h.any();
     input.touch = e.pointerType === 'touch';
-    if (h.tap(e.clientX, e.clientY) || !h.playing()) return;
     try { el.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+    if (h.tap(e.clientX, e.clientY, e.pointerId) || !h.playing()) return;
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: 0 });
   });
   el.addEventListener('pointermove', (e) => {
-    h.move(e.clientX, e.clientY);
+    h.move(e.clientX, e.clientY, e.pointerId);
     const f = fingers.get(e.pointerId); if (!f) return;
     f.moved = Math.max(f.moved, Math.hypot(e.clientX - f.sx, e.clientY - f.sy));
     const dx = e.clientX - f.x, dy = e.clientY - f.y;
@@ -222,7 +222,7 @@ function bindInput(el, h) {
     input.steer = (e.clientX - f.x) / BAR; input.throttle = (f.y - e.clientY) / BAR;
   });
   const up = (e) => {
-    h.release(); h.any(); // iOS only unlocks audio when the finger lifts
+    h.release(e.pointerId); h.any(); // iOS only unlocks audio when the finger lifts
     const f = fingers.get(e.pointerId); if (!f) return; fingers.delete(e.pointerId);
     if (e.type === 'pointerup' && f.moved < 12 && performance.now() - f.t < 260) input.jump = 0.13;
     if (!fingers.size) input.steer = input.throttle = 0;
@@ -1261,9 +1261,10 @@ const rotZ = (a) => { const c = Math.cos(a), s = Math.sin(a); return [c, -s, 0, 
 const SUN = norm([-0.55, 0.75, -0.5]);
 
 /** Start a mesh. The body yaws, leans, then flips around a pivot at height com. */
-function begin({ x = 0, y = 0, z = 0, yaw = 0, lean = 0, flip = 0, com = 0.75, s = 1 } = {}) {
-  nv = 0; tris = [];
-  M = { r: mul(rotX(flip), mul(rotZ(-lean), rotY(yaw))), x, y, z, com: flip ? com : 0, s };
+function begin(at) { nv = 0; tris = []; place(at); }
+/** Moves whatever is added next. tip rocks it forward or back before it is turned. */
+function place({ x = 0, y = 0, z = 0, yaw = 0, lean = 0, flip = 0, tip = 0, com = 0.75, s = 1 } = {}) {
+  M = { r: mul(rotX(flip), mul(rotZ(-lean), tip ? mul(rotY(yaw), rotX(tip)) : rotY(yaw))), x, y, z, com: flip ? com : 0, s };
 }
 function vert(p, n, u, v) {
   const { r, s } = M, py = p[1] - M.com, i = nv * 3, k = nv * 4;
@@ -1552,7 +1553,7 @@ const hair = { spec: 30, f: (u, v) => { // brown with blonde streaks that start 
   if (streak) set((246 + k * 26) * n, (200 + k * 26) * n, (134 + k * 24) * n); else set((84 + k * 40) * n, (56 + k * 26) * n, (40 + k * 14) * n);
 } };
 const JAMAY = {
-  helmet: whiteShell, lens: visor, jacket: sweatshirt, hoodie: sweatshirt, hair, mask: solid(232, 186, 160, 0.04), glove: solid(234, 235, 242, 0.07), pants: solid(232, 233, 241, 0.07), boot: solid(40, 39, 46, 0.1),
+  helmet: whiteShell, lens: visor, jacket: sweatshirt, hoodie: sweatshirt, hair, mask: solid(20, 20, 24, 0.1), glove: solid(234, 235, 242, 0.07), pants: solid(232, 233, 241, 0.07), boot: solid(40, 39, 46, 0.1),
   deck: graphic('jamay', [206, 208, 206], { raw: true }), base: graphic('jamayBase', [200, 202, 200], { raw: true, mirror: -1 }), edge: solid(96, 98, 108, 0), bind: solid(134, 108, 206, 0.06, 50), pad: solid(86, 64, 150, 0.06),
 };
 const parka = { spec: 4, f: (u, v) => { // heathered grey
@@ -1740,7 +1741,7 @@ function rider(p, ch, skin = {}, hi = 1) {
   }
 }
 
-return { add, sub, dot, cross, norm, mixv, begin, mesh, scaled, loft, tube, blob, ball, sheet, shell, goggles, plank, binding, style, flush, solid, setTexture, MAT, CHARACTERS, joint, STAND, POWER, TPOSE, ridePose, goofy, lerpPose, wings, rider };
+return { add, sub, dot, cross, norm, mixv, begin, place, mesh, scaled, loft, tube, blob, ball, sheet, shell, goggles, plank, binding, style, flush, solid, setTexture, MAT, CHARACTERS, joint, STAND, POWER, TPOSE, ridePose, goofy, lerpPose, wings, rider };
 })();
 const m20 = (() => {
 const { fb, rgb, lerp, clamp, noiseTex, rng, bake } = m3;
@@ -1879,17 +1880,17 @@ const DALLIN = {
     'ohhggggggg', 'ohgggggggg', 'ohgggggggg', 'ohgggggggg', 'ohhggggggg', 'ohhhggggvv', '.ohhmmmmmm', '.oohmmmmmm', '...onnnnnn', '....oooooo'],
   h: [50, 50, 54], l: [98, 98, 104], d: [36, 36, 39], v: [10, 10, 12], s: [10, 10, 12], m: [24, 24, 27], n: [34, 34, 37], lens: [[255, 44, 40], [255, 206, 48]],
 };
-const JAMAY = { // k skin, r hair, y highlights, w mouth
+const JAMAY = { // black balaclava; r hair, y highlights
   art: [
     '......oooo', '....oohhhh', '...ohhhhvv', '..ohllhhvv', '..ohllhhhh', '.ohllvvhhh', '.ohlhvvhhh', '.ohhhhhhhh', '.osssssssd', 'osssssssss',
-    'ossggggggg', 'ossggggggg', 'ossggggggg', 'ossggggggs', '.ossgggsss', '.osrsssskk', '.ooykkkkkk', '..oykkkwww', '..orykkkkk', '...ooooooo'],
-  h: [222, 226, 234], l: [255, 255, 255], d: [172, 178, 192], v: [74, 78, 92], s: [34, 34, 42], k: [238, 190, 164], r: [112, 74, 48], y: [222, 180, 108], w: [190, 84, 84], lens: [[255, 60, 34], [255, 176, 40]],
+    'ossggggggg', 'ossggggggg', 'ossggggggg', 'ossggggggs', '.ossgggsss', '.osrsssmmm', '.ooymmmmmm', '..oymmmmmm', '..orymmmmm', '...ooooooo'],
+  h: [222, 226, 234], l: [255, 255, 255], d: [172, 178, 192], v: [74, 78, 92], s: [34, 34, 42], m: [24, 24, 29], r: [112, 74, 48], y: [222, 180, 108], lens: [[255, 60, 34], [255, 176, 40]],
 };
 const CIARA = { // mask pulled up, white hood and fur round the neck
   art: [
     '......oooo', '....oohhhh', '...ohhhhhh', '..ohllhhhh', '..ohllvvvh', '.ohllhhhhh', '.ohlhvvhhh', '.ohhhhhhhh', '.osssssssd', 'osssssssss',
     'ossggggggg', 'ossggggggg', 'ossggggggg', 'ossggggggs', '.ossgggsss', '.oysmmmmmm', 'ofynmmmmmm', 'offnnmmmmm', 'offfnnnnnn', '.ooooooooo'],
-  h: [222, 226, 234], l: [255, 255, 255], d: [172, 178, 192], v: [60, 64, 80], s: [34, 34, 42], m: [44, 44, 52], n: [244, 244, 240], f: [186, 146, 102], y: [240, 202, 128], lens: [[255, 78, 40], [206, 18, 30]],
+  h: [222, 226, 234], l: [255, 255, 255], d: [172, 178, 192], v: [60, 64, 80], s: [34, 34, 42], m: [24, 24, 29], n: [244, 244, 240], f: [186, 146, 102], y: [240, 202, 128], lens: [[255, 78, 40], [206, 18, 30]],
 };
 const LUKE = { // black shell, wide mirrored lens, chin out of a black gaiter
   art: [
@@ -1939,7 +1940,7 @@ return { HEAD, head };
 })();
 const m23 = (() => {
 const { fb, ease, rgb, mix, emit, clamp, lerp, smooth } = m3;
-const { begin, rider, tube: tube0, blob: blob0, ball: ball0, loft, sheet, shell, goggles, plank, binding, joint, scaled, mesh, add, sub, cross, norm, solid, style, MAT, POWER } = m21;
+const { begin, place, rider, tube: tube0, blob: blob0, ball: ball0, loft, sheet, shell, goggles, plank, binding, joint, scaled, mesh, add, sub, cross, norm, solid, style, MAT, POWER } = m21;
 let lod = 1;
 const seg = (n) => Math.max(5, Math.round(n * lod));
 const tube = (a, b, ra, rb, m, s = 10, f = 1) => tube0(a, b, ra, rb, m, seg(s), f), blob = (c, X, Y, Z, a, b, d, m, s = 14, l = 10) => blob0(c, X, Y, Z, a, b, d, m, seg(s), seg(l)), ball = (c, r, m, s = 10) => ball0(c, r, m, seg(s));
@@ -1974,18 +1975,20 @@ const HERO = {
 /** How a rider stands when showing off: board in one hand, the other doing their own thing. */
 function heroPose(ch) {
   const h = HERO[ch.name], L = norm([-0.03, 1, 0.03]), N = norm([-0.12, 0, -1]), d = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
-  return { hip: [0.015, 0.87, 0], neck: [-0.012, 1.355, 0.005], psi: -0.07, head: h.head, tip: h.tip, hl: h.free, hr: [0.475, 1.2, 0], fl: [-0.265, 0.1, -0.015], fr: [0.265, 0.1, 0.015], kl: [-0.9, 0, 1], kr: [0.9, 0, 1],
-    bc: [0.535, 0.79, -0.01], bl: L, bu: norm(add(N, L, -d)), splay: 0.42, leg: 0.333, shin: 0.326, arm: 0.285, fore: 0.275, big: 1.33, long: 1.52, show: 1 };
+  const bc = [0.585, 0.79, -0.01], bu = norm(add(N, L, -d)), W = cross(bu, L);
+  return { hip: [0.015, 0.87, 0], neck: [-0.012, 1.355, 0.005], psi: -0.07, head: h.head, tip: h.tip, hl: h.free, hr: add(add(add(bc, L, 0.49), W, -0.085), bu, 0.053), fl: [-0.265, 0.1, -0.015], fr: [0.265, 0.1, 0.015], kl: [-0.9, 0, 1], kr: [0.9, 0, 1],
+    bc, bl: L, bu, splay: 0.42, leg: 0.333, shin: 0.326, arm: 0.285, fore: 0.275, big: 1.33, long: 1.52, show: 1 };
 }
 const RIDING = { tip: 0, splay: 0, leg: 0.4, shin: 0.39, arm: 0.305, fore: 0.295, big: 1.2, long: 1.6, show: 0 };
 /** Fills in what a riding pose leaves out. */
 const riding = (p) => ({ ...RIDING, ...p });
 /** The print on Dallin's chest. */
 const LOGO = ['.............', '.#...###...#.', '.#...#.#...#.', '.###.###.###.', '.#.#.#.#.#.#.', '.###.###.###.', '.............', '...##.#.##...', '.............'];
+const HOLD = [0, 0]; // which points of the mesh belong to the carrying arm
 /** Builds one rider in a pose. t drives breathing and anything that swings. */
 function hero(ch, t, pose = heroPose(ch)) {
   const h = HERO[ch.name], m = { ...MAT, jacket: MAT.plaid, glove: MAT.leather, cuff: MAT.fleece, ...ch.skin }, b = ch.bulk || 1, w = ch.shoulders || 1, breathe = Math.sin(t * 2.7) * 0.009, name = ch.name;
-  const show = pose.show > 0.5, hip = pose.hip, neck = add(pose.neck, [0, breathe, 0]), U = norm(sub(neck, hip)), F = [Math.sin(pose.psi), 0, Math.cos(pose.psi)], R = norm(cross(U, F)), Z = cross(R, U), len = Math.hypot(...sub(neck, hip)), rings = TORSO[h.body], sg = 28;
+  const show = pose.show > 0.5, sink = (0.5 - 0.5 * Math.sin(t * 2.7)) * (pose.limp ? 0 : pose.show || 0), hip = add(pose.hip, [0, -0.022 * sink, 0]), neck = add(pose.neck, [0, breathe - 0.034 * sink, 0]), U = norm(sub(neck, hip)), F = [Math.sin(pose.psi), 0, Math.cos(pose.psi)], R = norm(cross(U, F)), Z = cross(R, U), len = Math.hypot(...sub(neck, hip)), rings = TORSO[h.body], sg = 28;
   const flat = (r, g, b, extra) => ({ spec: 0, matte: h.matte, f: solid(r, g, b, 0).f, ...extra }); // matte: black kit that stays black in any light
   const INKY = h.matte ? flat(14, 14, 16) : NAVY, pants = flat(...h.pants), sole = flat(...h.sole), lace = flat(...h.lace, { line: false }), trim = flat(...h.trim, { line: false }), pop = flat(...h.pop, { line: false }), boot = flat(...h.boot), lit = shade(boot, 1.5);
   const jacket = cloth(m.jacket, drape), flap = cloth(shade(m.jacket, 1.12), null), dark = cloth(shade(m.jacket, 0.5), null);
@@ -2037,13 +2040,19 @@ function hero(ch, t, pose = heroPose(ch)) {
   }
   if (name !== 'DALLIN') { const p = on(-0.3, 1.2, 0.03); tube(add(p, U, 0.03), p, 0.008, 0.008, STEEL, 5); blob(add(p, [0.005 * Math.sin(t * 2.7), -0.05, 0]), Z, [0, 1, 0], R, 0.034, 0.048, 0.008, flat(250, 250, 250, { f: (u, v) => { const o = mesh().out, k = v > 0.1 && v < 0.6; o[0] = k ? h.glow[0] : 250; o[1] = k ? h.glow[1] : 250; o[2] = k ? h.glow[2] : 252; } }), 10, 6); } // lift pass
   for (const s of [-1, 1]) {
-    const sh = add(add(neck, U, -0.085), R, 0.176 * s * b * w), hand = pose.straight ? add(sh, R, 0.6 * s) : add(s > 0 ? pose.hr : pose.hl, [0, breathe, 0]), hold = s > 0, e = joint(sh, hand, pose.arm, pose.fore, !show ? [s * R[0] * 0.8 - F[0] * 0.4, -0.7, s * R[2] * 0.8 - F[2] * 0.4] : hold ? [0.3, -0.9, -0.5] : h.fist === 'hip' ? [-1, 0.1, -0.5] : h.free[1] > 1.5 ? [-0.9, -0.5, 0] : [-0.7, -0.7, -0.5]);
-    const d = norm(sub(hand, e)), wrist = add(hand, d, -0.075), r = (ch.straightSleeves ? 0.104 : 0.108) * b, up = cloth(m.jacket, both(bunch(0.26, 0.06, 80, 0.6), bunch(0.05, 0.05, 60, 0.3))), lo = cloth(m.jacket, both(bunch(0, 0.05, 80, 0.5), bunch(0.2, 0.05, 92, 0.6)));
+    const grip = s > 0 && show && !pose.limp && !pose.straight, bW = cross(pose.bu, pose.bl), onBoard = (l, x, n) => add(add(add(pose.hr, pose.bl, l), bW, x), pose.bu, n); if (s > 0) HOLD[0] = mesh().nv; // the carrying hand is fixed to the board, not to the breathing body
+    const sh = add(add(neck, U, -0.085), R, 0.176 * s * b * w), hand = grip ? onBoard(-0.04, -0.12, 0.05) : pose.straight ? add(sh, R, 0.6 * s) : add(s > 0 ? pose.hr : pose.hl, [0, breathe - 0.04 * sink, 0]), hold = s > 0, e = joint(sh, hand, pose.arm, pose.fore - (grip ? 0.05 : 0), !show ? [s * R[0] * 0.8 - F[0] * 0.4, -0.7, s * R[2] * 0.8 - F[2] * 0.4] : pose.limp ? [0, 0, -1] : hold ? [-0.1, -0.85, -0.6] : h.fist === 'hip' ? [-1, 0.1, -0.5] : h.free[1] > 1.5 ? [-0.9, -0.5, 0] : [-0.7, -0.7, -0.5]);
+    const d = norm(sub(hand, e)), wrist = grip ? hand : add(hand, d, -0.075), r = (ch.straightSleeves ? 0.104 : 0.108) * b, up = cloth(m.jacket, both(bunch(0.26, 0.06, 80, 0.6), bunch(0.05, 0.05, 60, 0.3))), lo = cloth(m.jacket, both(bunch(0, 0.05, 80, 0.5), bunch(0.2, 0.05, 92, 0.6)));
     tube(sh, e, r * 1.08, r * 0.92, up, 16); tube(e, wrist, r * 0.94, r * 0.86, lo, 16);
     tube(add(sh, norm(sub(e, sh)), 0.035), add(sh, norm(sub(e, sh)), 0.045), r * 1.1, r * 1.1, shade(m.jacket, 0.72), 16); // shoulder seam
     tube(add(wrist, d, -0.02), add(wrist, d, 0.012), r * 0.96, r * 0.96, ch.straightSleeves ? dark : m.cuff, 14);
     if (s < 0 && name !== 'DALLIN') { const O = norm(add(norm([-1, 0.1, 0.55]), d, 0)), q = add(add(sh, sub(e, sh), 0.5), O, r * 0.94); blob(q, norm(cross([0, 1, 0], O)), [0, 1, 0], O, 0.044, 0.044, 0.016, trim, 10, 6); blob(add(q, O, 0.008), norm(cross([0, 1, 0], O)), [0, 1, 0], O, 0.022, 0.022, 0.014, WHITE, 8, 6); } // arm badge
     const G = m.glove, X = norm(cross(Math.abs(d[1]) > 0.85 ? [0, 0, 1] : [0, 1, 0], d)), Y = cross(d, X), at = (l, x, y = 0) => add(add(add(hand, d, l), X, x), Y, y), fist = !show ? (pose.straight ? 'wave' : 'fist') : hold ? 'grip' : h.fist;
+    if (grip) { // palm and fingers flat on the back of the board, thumb hooked over the near edge
+      tube(wrist, onBoard(-0.015, -0.045, 0.012), 0.066, 0.05, shade(G, 0.72), 12); blob(onBoard(0, 0, 0), pose.bl, pose.bu, bW, 0.07, 0.043, 0.078, G, 14, 8);
+      for (let i = 0; i < 4; i++) { const l = (i - 1.5) * 0.037; tube(onBoard(l, 0.03, 0.002), onBoard(l * 1.12, 0.118 - Math.abs(i - 1.6) * 0.014, -0.016), 0.026, 0.021, i % 2 ? G : shade(G, 0.9), 7); }
+      tube(onBoard(0.03, -0.075, 0), onBoard(0.05, -0.1, -0.084), 0.029, 0.028, G, 8); tube(onBoard(0.05, -0.1, -0.084), onBoard(0.06, -0.015, -0.1), 0.028, 0.025, G, 8); HOLD[1] = mesh().nv; continue;
+    }
     tube(add(wrist, d, 0.02), add(wrist, d, 0.05), 0.078, 0.07, shade(G, 0.72), 12); tube(add(wrist, d, 0.052), add(wrist, d, 0.06), 0.078, 0.078, name === 'JAMAY' || name === 'LUKE' ? trim : INKY, 12);
     blob(at(0.02, 0), X, Y, d, 0.072, 0.058, 0.078, G, 14, 8);
     if (fist === 'wave') for (let i = 0; i < 4; i++) tube(at(0.06, (i - 1.5) * 0.036), at(0.145 - Math.abs(i - 1.4) * 0.014, (i - 1.5) * 0.058), 0.025, 0.021, G, 7);
@@ -2056,10 +2065,10 @@ function hero(ch, t, pose = heroPose(ch)) {
   collar(0.125 * fat, 0.044, 0.07, 0.0, cloth(hood, (u, v) => 0.3 * Math.sin(v * 60 + u * 20)));
   if (name === 'CIARA' || name === 'LUKE') collar(0.1, 0.036, 0.05, 0.045, m.hoodie);
   if (ch.furHood) for (let i = 0; i <= 18; i++) { const a = lerp(-2.5, 2.5, i / 18) + Math.PI, j = Math.sin(i * 7.3), q = add(add(add(neck, R, Math.sin(a) * 0.2), Z, Math.cos(a) * 0.185 - 0.012), U, -0.03 + j * 0.012); ball(q, 0.047 + (i % 3) * 0.007, i % 2 ? m.fur : shade(m.fur, 1.28), 7); tube(q, add(add(add(q, R, Math.sin(a) * 0.055), Z, Math.cos(a) * 0.055), U, 0.02 + j * 0.02), 0.022, 0.006, shade(m.fur, i % 2 ? 1.4 : 1.1), 5); }
-  tube(add(neck, U, -0.02), add(neck, U, 0.09), 0.098, 0.09, ch.furHood || name === 'LUKE' ? m.hoodie : shade(m.hoodie, 0.8), 14);
+  tube(add(neck, U, -0.02), add(neck, U, 0.09), 0.098, 0.09, name === 'JAMAY' || name === 'CIARA' ? m.mask : name === 'LUKE' ? m.hoodie : shade(m.hoodie, 0.8), 14);
   const ha = pose.head + Math.sin(t * 0.9) * 0.05 * pose.show, hf = [Math.sin(ha), 0, Math.cos(ha)], hu = norm([pose.tip, 1, 0.02]), hr = norm(cross(hu, hf)), hz = cross(hr, hu), base = add(neck, U, 0.03), hc = add(add(neck, hu, 0.2), hz, 0.025);
   scaled(base, pose.big, () => {
-    const skin = name === 'JAMAY' || name === 'LUKE', face = !skin ? { ...m.mask, matte: h.matte, fold: (u, v) => 0.3 * Math.sin(v * 13 + Math.cos(u * 2) * 2) } : { spec: 0, f: (u, v) => { const o = mesh().out, a = Math.abs(u + (name === 'LUKE' ? 0.05 : 0)), put = (r, g, l) => { o[0] = r; o[1] = g; o[2] = l; }, y = v + a * a * -0.9; if (name === 'LUKE' && a < 0.4 && y > -0.62 && y < -0.42) return put(252, 252, 250); if (name === 'LUKE' && a < 0.46 && y > -0.7 && y < -0.36) return put(150, 72, 66); if (name === 'JAMAY' && a < 0.34 && y > -0.62 && y < -0.44) return put(206, 72, 92); if (a > 0.5 && a < 0.85 && v > -0.4 && v < -0.12) return put(242, 160, 140); put(242, 194, 166); } };
+    const skin = name === 'LUKE', face = !skin ? { ...m.mask, matte: h.matte, fold: (u, v) => 0.3 * Math.sin(v * 13 + Math.cos(u * 2) * 2) } : { spec: 0, f: (u, v) => { const o = mesh().out, a = Math.abs(u + 0.05), put = (r, g, l) => { o[0] = r; o[1] = g; o[2] = l; }, y = v + a * a * -0.9; if (a < 0.4 && y > -0.62 && y < -0.42) return put(252, 252, 250); if (a < 0.46 && y > -0.7 && y < -0.36) return put(150, 72, 66); if (a > 0.5 && a < 0.85 && v > -0.4 && v < -0.12) return put(242, 160, 140); put(242, 194, 166); } };
     blob(add(add(hc, hu, -0.07), hz, 0.008), hr, hu, hz, 0.102, 0.104, 0.12, face, 24, 14); if (skin) ball(add(add(hc, hu, -0.083), hz, 0.13), 0.02, flat(236, 176, 150, { line: false }), 7);
     const base = m.lens, glass = { spec: 0, line: true, f: (u, v) => { base.f(u, v); const o = mesh().out, q = u * 0.9 + v * 0.22 + Math.sin(turn) * 1.1, s = (q > 0.1 && q < 0.3) || (q > 0.4 && q < 0.48); if (v > 0.62) { o[0] = Math.min(255, o[0] + 30); o[1] += 70; o[2] += 40; } else if (v < -0.55) { o[0] *= 0.72; o[1] *= 0.5; o[2] *= 0.8; } if (s) { o[0] = 255; o[1] = Math.min(255, o[1] * 0.4 + 160); o[2] = Math.min(255, o[2] * 0.4 + 140); } }, glow: 1 };
     goggles(hc, hr, hu, hz, { ...m, lens: glass, frame: flat(58, 60, 72), foam: flat(22, 22, 30), band: { spec: 0, f: (u, v) => { const o = mesh().out, k = v > 0.35 && v < 0.68; o[0] = k ? h.trim[0] : 30; o[1] = k ? h.trim[1] : 31; o[2] = k ? h.trim[2] : 40; } } }, lod > 0.7 ? 2 : 1, ch.strapUnder);
@@ -2072,6 +2081,7 @@ function hero(ch, t, pose = heroPose(ch)) {
       blob(add(q, hu, -0.04), hr, hu, hz, 0.026, 0.05, 0.024, flat(...(name === 'JAMAY' ? [150, 112, 80] : [244, 212, 148])), 8, 6); ball(q, 0.024, trim, 6);
     }
   });
+  if (pose.loose) place(pose.loose);
   const L = norm(pose.bl), N = norm(add(pose.bu, L, -(pose.bu[0] * L[0] + pose.bu[1] * L[1] + pose.bu[2] * L[2])));
   plank(pose.bc, L, N, pose.long, 0.3, m.deck, m.base, m.edge, ch.blunt); for (const s of [-0.27, 0.27]) binding(add(add(pose.bc, L, s), N, 0.008), L, N, ch.goofy ? cross(L, N) : cross(N, L), ch.bindings || 'strap', m, pose.bu[1] > 0.5);
 }
@@ -2155,18 +2165,35 @@ function stage(x, y, f, t, glow, front) {
   for (let j = -ry * 0.62 | 0; j <= ry * 0.62; j++) for (let i = -r * 0.62 | 0; i <= r * 0.62; i++) if ((i / (r * 0.62)) ** 2 + (j / (ry * 0.62)) ** 2 < 1) dot(i, j, rgb(8, 12, 34), 110); // contact shadow
 }
 
-/** A rider turning on the spot, feet at (x, y). f is pixels per metre and t the time in seconds. The turn is 84 drawn frames, each made once and kept. */
-const FRAMES = 84, reel = new Map();
-function showcase(ch, x, y, f, t) {
-  const h = HERO[ch.name], glow = h ? h.glow : [96, 118, 170], n = ((Math.round(t * 0.9 / (2 * Math.PI) * FRAMES) % FRAMES) + FRAMES) % FRAMES, key = `${ch.name} ${f.toFixed(1)} ${n}`; let a = reel.get(key);
+/** Does the carrying arm or hand pass through the board? Counts the places where it does. For the tests. */
+function clips(ch, t = 0) {
+  begin({}); const pose = heroPose(ch); hero(ch, t, pose); const { P, tris } = mesh(), L = pose.bl, N = pose.bu, W = cross(N, L), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; let n = 0;
+  const at = (i) => { const q = sub([P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], pose.bc); return [dot(q, L), dot(q, W), dot(q, N)]; };
+  for (let k = 0; k < tris.length; k += 4) { if (tris[k] < HOLD[0] || tris[k] >= HOLD[1]) continue; const v = [at(tris[k]), at(tris[k + 1]), at(tris[k + 2])]; for (let i = 0; i < 3; i++) { const a = v[i], b = v[(i + 1) % 3]; if (a[2] * b[2] >= 0) continue; const f = a[2] / (a[2] - b[2]); if (Math.abs(lerp(a[1], b[1], f)) < 0.13 && Math.abs(lerp(a[0], b[0], f)) < 0.7) n++; } }
+  return n;
+}
+/** Flat on their back, limbs anywhere, the board dropped beside them. f runs from 0, standing, to 1. */
+function fallen(ch, yaw, s, f) {
+  const p = heroPose(ch), k = smooth(0, 0.6, f), g = f * f, to = (a, b) => a.map((v, i) => lerp(v, b[i], k)), slide = 0.82 * smooth(0, 1, f) * s, look = 0.5 * g; // look tilts the view down onto them
+  const at = (tip, up) => ({ yaw, tip: -tip, x: Math.sin(yaw) * slide, z: Math.cos(yaw) * slide, y: up * g * s + Math.sin(look) * Math.cos(yaw) * slide, flip: -look, com: 0, s });
+  return { body: at(g * 1.5, 0.2), pose: { ...p, limp: k > 0.02, head: p.head + 0.5 * k, tip: p.tip + 0.2 * k, hl: to(p.hl, [-0.62, 1.42, -0.1]), hr: to(p.hr, [0.5, 1.5, -0.08]), fl: to(p.fl, [-0.34, 0.13, 0.02]), fr: to(p.fr, [0.24, 0.3, 0.24]), bc: add(p.bc, [-0.3 * g, 0, 0]), loose: at(smooth(0, 0.85, f) ** 2 * 1.56, 0.02) } };
+}
+/**
+ * A rider on the turntable, feet at (x, y). f is pixels per metre, yaw which way they face and t the time.
+ * down runs from 0, standing, to 1, knocked flat. white paints them as one white flash.
+ * Every picture is drawn once and kept: 84 directions, each with 12 steps of breathing.
+ */
+const FRAMES = 84, BREATHS = 12, reel = new Map(), wrap = (v, n) => ((Math.round(v) % n) + n) % n;
+function showcase(ch, x, y, f, yaw, t = 0, { down = 0, white = false } = {}) {
+  const h = HERO[ch.name], glow = h ? h.glow : [96, 118, 170], n = wrap(yaw / (2 * Math.PI) * FRAMES, FRAMES), b = down || !h ? 0 : wrap(t * 2.7 / (2 * Math.PI) * BREATHS, BREATHS), d = Math.round(down * 12) / 12, key = `${ch.name} ${f.toFixed(1)} ${n} ${b} ${d}${white ? 'w' : ''}`; let a = reel.get(key);
   if (!a) {
-    if (reel.size > FRAMES * 5) reel.clear(); turn = n / FRAMES * 2 * Math.PI; style.plaid = 1.75; style.line = 1.9; style.grain = 0;
-    begin({ yaw: turn, s: (ch.size || 1) * (h ? 1 : 0.84) }); if (h) hero(ch, turn / 0.9); else rider(POWER, ch, {}, 2); a = paint(f, 2, glow, !h); reel.set(key, a);
+    if (reel.size > 700) reel.clear(); turn = n / FRAMES * 2 * Math.PI; style.plaid = 1.75; style.line = 1.9; style.grain = 0; const s = (ch.size || 1) * (h ? 1 : 0.84), q = d ? fallen(h ? ch : { name: 'BEN' }, turn, s, d) : null;
+    begin(q ? q.body : { yaw: turn, s }); if (h) hero(ch, b / BREATHS * 2 * Math.PI / 2.7, q ? q.pose : heroPose(ch)); else rider(POWER, ch, {}, 2); a = paint(f, 2, glow, !h); if (white) a = { ...a, px: a.px.map((c) => (c >>> 24 < 128 ? c : 0xffffffff)) }; reel.set(key, a);
   }
   stage(x, y, f, t, glow, false); blit(a, x, y - 2, 2); stage(x, y, f, t, glow, true);
 }
 
-return { heroPose, riding, figure, put, showcase };
+return { heroPose, riding, figure, put, clips, showcase };
 })();
 const m24 = (() => {
 
@@ -2804,7 +2831,7 @@ const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES,
 const { buildSprites } = m20;
 const { CHARACTERS, setTexture } = m21;
 const { head, HEAD } = m22;
-const { showcase } = m23;
+const { showcase, clips } = m23;
 const { buildVista, ridgeTop } = m8;
 const { makePost } = m24;
 const { makeCam, LOOKS, setLight, lightInfo, grade, sky, ground, scene, speech, skillLight, snowfall, billows, keepGround, avalanche, mirror } = m25;
@@ -2825,6 +2852,27 @@ function resize() {
 }
 const S = { mode: 'title', menu: null, t: 0, mt: 0, g: newRun(1), char: 0, bind: null, deny: 0, hot: null, name: '', rank: -1, entering: false, record: false, sel: 0, card: false, cardT: 0, pw: '', caps: true, sure: '', sureT: 0, news: [], scroll: 0, wheel: 0, list: null, drag: null, step: 'name', pin: '', taken: false, note: '', again: null, req: 0, key: '' };
 let btns = [];
+const FACING = 2.97, TURN = 0.9, doll = { yaw: FACING, spin: 0, auto: true, wait: 0, grab: null, box: null, f: 90, swings: [], rattle: 0, fall: null };
+function resetDoll() { Object.assign(doll, { yaw: FACING, spin: 0, auto: true, wait: 0, grab: null, swings: [], rattle: 0, fall: null }); }
+function grabDoll(x, id) { doll.grab = { id, x, dir: 0, from: x, moved: 0, at: S.t }; doll.spin = 0; }
+function dragDoll(x) {
+  const d = doll, g = d.grab, dx = x - g.x; if (!dx) return; g.x = x; g.moved += Math.abs(dx); const a = -dx / (d.f * 0.6), dt = Math.max(1 / 120, S.t - g.at); g.at = S.t;
+  if (!d.fall) { d.yaw += a; d.spin = lerp(d.spin, clamp(a / dt, -14, 14), 0.5); }
+  const dir = Math.sign(dx); if (dir !== g.dir) { if (g.dir && Math.abs(g.turn - g.from) > d.f * 0.22) { d.swings.push(S.t); d.rattle = Math.min(1, d.rattle + 0.3); } g.from = g.turn ?? x; g.dir = dir; } g.turn = x; // a swing is a decent distance one way before turning back
+}
+function dropDoll() { const d = doll, g = d.grab; d.grab = null; if (!g) return; if (g.moved < 4) { d.auto = !d.auto || d.wait > 0; d.wait = 0; d.spin = 0; fx('blip'); } else { if (S.t - g.at > 0.08) d.spin = 0; d.wait = 2.5; } }
+function moveDoll(dt) {
+  const d = doll, ch = CHARACTERS[S.char]; if (S.shown !== S.char || (!S.card && S.cardT < 0.05)) { S.shown = S.char; resetDoll(); }
+  d.swings = d.swings.filter((t) => S.t - t < 1); const shaking = d.swings.length > 0 && S.t - d.swings[d.swings.length - 1] < 0.3; d.rattle = Math.max(0, d.rattle - dt * (shaking ? 0.4 : 2.6));
+  if (d.fall) {
+    const q = d.fall, was = q.t; q.t += dt; if (q.up !== undefined) { q.up += dt; if (q.up > 0.42) { d.fall = null; d.yaw = FACING; d.spin = 0; d.wait = 0.8; d.swings = []; fx('blip'); } return; }
+    if (was < 0.34 && q.t >= 0.34) { fx('land', 1.4); fx(ch.oof || 'oof', ch.oof ? ch.voice : 1); d.rattle = 1; }
+    q.still = shaking || q.t < 0.34 ? 0 : q.still + dt; if (q.still > 0.55) q.up = 0; return;
+  }
+  if (d.swings.length >= 4) { d.fall = { t: 0, still: 0, from: d.yaw }; d.spin = 0; return; }
+  if (d.grab) { if (S.t - d.grab.at > 0.08) d.spin = 0; return; }
+  d.yaw += d.spin * dt; d.spin *= Math.exp(-2.6 * dt); d.wait = Math.max(0, d.wait - dt); if (d.auto && !d.wait) d.yaw += TURN * dt;
+}
 const go = (mode) => { S.req++; S.mode = mode; S.scroll = 0; S.mt = 0; S.menu = null; S.sel = 0; };
 const openMenu = (m) => { if (m === 'scores' && S.menu === 'options') refresh(); S.note = ''; S.menu = m; S.scroll = 0; S.bind = null; S.sel = 0; fx('blip'); };
 const closeMenu = { scores: 'options', lock: 'scores', edit: 'scores' };
@@ -2908,13 +2956,14 @@ function picker(W, y) {
 function wrap(s, n) { if (s.includes('\n')) return s.split('\n').flatMap((l) => wrap(l, n)); const out = ['']; for (const w of s.split(' ')) { const l = out[out.length - 1]; if (l && l.length + w.length + 1 > n) out.push(w); else out[out.length - 1] = l ? l + ' ' + w : w; } return out; }
 /** How to set off a rider's skill on this device. */
 const skillKeys = (ch) => (input.touch ? (ch.skill.id === 'blink' ? 'TAP < OR >' : 'TAP GO') : ch.skill.id === 'blink' ? `PRESS ${keyName(save.keys.dashL)} OR ${keyName(save.keys.dashR)}` : 'PRESS ' + keyName(save.keys.skill));
+const jolt = () => (save.shake ? (Math.random() - 0.5) * doll.rattle * 12 : 0);
 /** The stat card slides in from the right: a turning model, four stats and the rider's special skill. */
 function statCard(bottom) {
   const W = fb.w, H = fb.h, ch = CHARACTERS[S.char], portrait = H > W * 1.15, w = portrait ? Math.min(W - 58, 300) : Math.min(370, Math.round(W * 0.6)), k = logoK(W, H), top = Math.round(portrait ? H * 0.045 + k * 18 : H * 0.05 + k * 7) + 12;
   const pad = 12, col = Math.round(Math.min(142, w * 0.38)), lines = wrap(ch.unlocked ? ch.skill.text : 'KEEP BOMBING. THIS RIDER IS STILL WAXING THEIR BOARD.', Math.floor(((portrait ? w : w - col) - pad * 2) / 8)), body = 34 + 4 * 16 + 8 + 15 + lines.length * 12 + 34;
-  const h = portrait ? Math.min(bottom - top, body + 190) : Math.min(bottom - top, Math.max(body, 226)), x = Math.round(W - 8 - w + (1 - S.cardT) * (w + 20)), y = Math.round(top + (bottom - top - h) / 2), mh = portrait ? h - body : h - 70;
+  const h = portrait ? Math.min(bottom - top, body + 190) : Math.min(bottom - top, Math.max(body, 226)), x = Math.round(W - 8 - w + (1 - S.cardT) * (w + 20) + jolt()), y = Math.round(top + (bottom - top - h) / 2 + jolt()), mh = portrait ? h - body : h - 70;
   panel(x, y, w, h);
-  const px = Math.min(portrait ? mh / 2.24 : (h - 26) / 2.04, (portrait ? w : col) / 1.42), mx = portrait ? x + w / 2 : x + col / 2 + 4, my = portrait ? y + 28 + mh - px * 0.2 : y + h - 12 - px * 0.2; if (DEBUG) S.model = [Math.round(mx - px * 0.75), Math.round(my - px * 2), Math.round(px * 1.5), Math.round(px * 2.26)]; if (S.cardT < 0.05 || S.shown !== S.char) { S.shown = S.char; S.faced = S.t; } showcase(ch, mx, my, px, S.t - S.faced + 3.3); /* faces you first */ if (!ch.unlocked) ['COMING', 'SOON!'].forEach((s, i) => text(s, mx, my - px * 1.05 + i * 18, S.deny > 0 ? RED : GOLD, { k: 2, align: 0.5 }));
+  const px = Math.min(portrait ? mh / 2.24 : (h - 26) / 2.04, (portrait ? w : col) / 1.42), mx = portrait ? x + w / 2 : x + col / 2 + 4, my = portrait ? y + 28 + mh - px * 0.2 : y + h - 12 - px * 0.2; if (DEBUG) S.model = [Math.round(mx - px * 0.75), Math.round(my - px * 2), Math.round(px * 1.5), Math.round(px * 2.26)]; const q = doll.fall, DOWN = 2.62; doll.f = px; doll.box = { x: mx - px * 0.75, y: my - px * 2, w: px * 1.5, h: px * 2.26 }; const near = q ? DOWN + Math.round((q.from - DOWN) / (2 * Math.PI)) * 2 * Math.PI : 0, dn = q ? clamp(q.t / 0.34, 0, 1) : 0; showcase(ch, mx, my, px, q ? lerp(q.from, near, dn) : doll.yaw, S.t, { down: dn, white: q?.up !== undefined && Math.floor(q.up * 14) % 2 === 0 }); if (!ch.unlocked) ['COMING', 'SOON!'].forEach((s, i) => text(s, mx, my - px * 1.05 + i * 18, S.deny > 0 ? RED : GOLD, { k: 2, align: 0.5 }));
   const sx = portrait ? x + pad : x + col + pad; let ty = y + 12; text(ch.name, portrait ? x + w / 2 : sx, ty, ch.unlocked ? GOLD : DIM, { k: 2, align: portrait ? 0.5 : 0 });
   ty += 24 + (portrait ? mh : 0); const bar = Math.min(11, Math.floor((x + w - pad - sx - 94) / 10));
   for (const [key, label] of [['top', 'TOP SPEED'], ['trick', 'TRICK SPEED'], ['turn', 'TURN SPEED'], ['jump', 'JUMP HEIGHT']]) {
@@ -3095,7 +3144,7 @@ function overUI() {
   } else { scoreRows(b.x, b.w, y, 15); btn('BOMB AGAIN', W / 2 - 66, b.y + b.h - 22, retry, { c: GOLD, k: W < 340 ? 1 : 1 }); btn('TITLE', W / 2 + 76, b.y + b.h - 22, toTitle); }
 }
 function update(dt) {
-  S.t += dt; S.deny = Math.max(0, S.deny - dt); S.sureT = Math.max(0, S.sureT - dt); S.cardT = lerp(S.cardT, S.card ? 1 : 0, 1 - Math.exp(-9 * dt)); if (Math.abs(S.cardT - (S.card ? 1 : 0)) < 0.002) S.cardT = S.card ? 1 : 0; if (S.menu) { ambience(0, 0, 0); return; }
+  S.t += dt; S.deny = Math.max(0, S.deny - dt); S.sureT = Math.max(0, S.sureT - dt); S.cardT = lerp(S.cardT, S.card ? 1 : 0, 1 - Math.exp(-9 * dt)); if (Math.abs(S.cardT - (S.card ? 1 : 0)) < 0.002) S.cardT = S.card ? 1 : 0; if (S.mode === 'title') moveDoll(dt); if (S.menu) { ambience(0, 0, 0); return; }
   S.mt += dt; const g = S.g, p = g.p;
   if (S.mode === 'intro') {
     g.t += dt; if (S.mt > 1.9) { p.v = Math.min(20, p.v + dt * 13); p.z += p.v * dt; p.y = worldY(p.z); }
@@ -3116,7 +3165,7 @@ function draw() {
   const blend = S.mode === 'title' ? 0 : S.mode === 'intro' ? smooth(0.35, 2.1, t) : 1, pose = S.mode === 'title' ? 0 : S.mode === 'intro' ? smooth(0.75, 1.6, t) : 1;
   const cam = makeCam(blend, g), over = S.mode === 'over'; if (over) { cam.alt = 1; cam.sky = cam.gy = H * 0.4; cam.x += S.t * 0.4; } // results: drifting high above the clouds
   if (S.cardT) cam.x = lerp(cam.x, g.p.x + W * 0.49 * cam.back / cam.f, smooth(0, 1, S.cardT) * (1 - blend)); // stat card: look right until only the rider's right half is in frame
-  let sh = S.mode === 'intro' ? 7 * smooth(0, 0.1, t) * (1 - smooth(1.2, 3.2, t) * 0.8) : S.mode === 'buried' ? 8 * (1 - smooth(0.5, 2, t)) : S.mode === 'run' ? g.shake * 7 + Math.pow(clamp(1 - g.gap / 45, 0, 1), 2) * 3 + g.wob * 3 : 0;
+  let sh = S.mode === 'intro' ? 7 * smooth(0, 0.1, t) * (1 - smooth(1.2, 3.2, t) * 0.8) : S.mode === 'buried' ? 8 * (1 - smooth(0.5, 2, t)) : S.mode === 'run' ? g.shake * 7 + Math.pow(clamp(1 - g.gap / 45, 0, 1), 2) * 3 + g.wob * 3 : S.mode === 'title' ? doll.rattle * 6 : 0;
   if (S.menu || !save.shake) sh = 0;
   cam.cx += (Math.random() - 0.5) * sh * 2; cam.gy += (Math.random() - 0.5) * sh * 2;
   setLight(g.p.z, S.t, S.mode === 'run' ? g.p.v : 2);
@@ -3133,7 +3182,7 @@ function draw() {
   if (S.mode === 'title' && !S.menu) titleUI(); if (S.mode === 'intro') introUI(); if (S.mode === 'run') hud(); if (S.mode === 'over') overUI();
   if (S.menu) { btns = []; S.list = null; menuUI(); }
   if (post) post.show(bytes, finish_(cam)); else { for (let i = 0; i < fb.px.length; i++) fb.px[i] = (fb.px[i] | 0xff000000) >>> 0; cx.putImageData(img, 0, 0); }
-  cv.style.cursor = S.hot && btns.some((b) => hit(b, S.hot)) ? 'pointer' : 'default';
+  cv.style.cursor = S.hot && btns.some((b) => hit(b, S.hot)) ? 'pointer' : doll.grab ? 'grabbing' : S.hot && overDoll(S.hot) ? 'grab' : 'default';
 }
 /** Settings for the lighting pass, from what is happening in the run. */
 function finish_(cam) {
@@ -3141,14 +3190,15 @@ function finish_(cam) {
   return { ...l, t: S.t, thr: 0.93, amt: 0.1, bloom: 0.42, rays: l.rays * (title ? 1 : 0.8), flare: S.glare * l.flare * (title ? 0.9 : 0.7) * (S.mode === 'over' ? 0 : 1), speed: calm ? 0 : smooth(62, 150, v) * 0.85 + (run && p.air ? 0.06 : 0), kick: calm ? 0 : Math.min(1, (run ? g.shake * 1.1 + g.wob * 0.5 : 0) + (S.mode === 'intro' ? 0.5 * smooth(0, 0.1, S.mt) * (1 - smooth(0.6, 1.8, S.mt)) : 0)), vig: lerp(0.32, 0.5, l.night), danger: run ? 0.5 * Math.pow(clamp(1 - g.gap / 40, 0, 1), 1.5) * (0.75 + 0.25 * Math.sin(S.t * 9)) : 0, tint: [0.75, 0.04, 0.06] };
 }
 const hit = (b, [x, y]) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+const overDoll = (q) => S.mode === 'title' && !S.menu && S.card && S.cardT > 0.9 && doll.box && hit(doll.box, q);
 const toFb = (x, y) => [x * dpr / scale, y * dpr / scale];
 
 bindInput(cv, {
   playing, any: () => { unlock(); openLink(); if (S.mode === 'title') play('title'); }, blur: () => pause(true), repeat: () => (S.entering && S.mode === 'over') || S.menu === 'lock',
-  tap(x, y) { S.kb = false; const q = toFb(x, y); S.hot = input.touch ? null : q; const b = btns.findLast((v) => hit(v, q)); if (b) { b.fn(); return true; } if (S.list && hit(S.list, q)) S.drag = { y: q[1], from: S.scroll }; return !playing(); },
-  release() { S.drag = null; },
+  tap(x, y, id) { S.kb = false; const q = toFb(x, y); S.hot = input.touch ? null : q; const b = btns.findLast((v) => hit(v, q)); if (b) { b.fn(); return true; } if (overDoll(q)) { grabDoll(q[0], id); return true; } if (S.list && hit(S.list, q)) S.drag = { y: q[1], from: S.scroll }; return !playing(); },
+  release(id) { S.drag = null; if (doll.grab?.id === id) dropDoll(); },
   wheel(d) { if (!S.list) return; S.wheel += d / 40; const n = Math.trunc(S.wheel); S.wheel -= n; if (n) scrollTo(S.scroll + n); },
-  move(x, y) { S.kb = false; if (S.drag && S.list) scrollTo(S.drag.from + (S.drag.y - toFb(x, y)[1]) / S.list.dy); S.hot = input.touch ? null : toFb(x, y); },
+  move(x, y, id) { S.kb = false; if (doll.grab?.id === id) dragDoll(toFb(x, y)[0]); if (S.drag && S.list) scrollTo(S.drag.from + (S.drag.y - toFb(x, y)[1]) / S.list.dy); S.hot = input.touch ? null : toFb(x, y); },
   key(e) {
     const c = e.code; input.touch = false;
     if (S.bind) { if (c !== 'Escape') { const o = Object.keys(save.keys).find((k) => save.keys[k] === c); if (o) save.keys[o] = save.keys[S.bind]; save.keys[S.bind] = c; persist(); } S.bind = null; fx('blip'); return true; }
@@ -3186,7 +3236,7 @@ function loop(now) {
 }
 function boot() {
   const b0 = performance.now(); resize(); buildSprites(); buildVista(); buildSummit(); if (DEBUG) window.bootMs = performance.now() - b0; cv.focus(); refresh();
-  if (DEBUG) window.bb = { showcase, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, beats, SKILLS, sha256, stretch, fx, hold: false };
+  if (DEBUG) window.bb = { showcase, clips, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, beats, SKILLS, sha256, stretch, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase });
