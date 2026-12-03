@@ -548,7 +548,7 @@ const any = (a) => a[(Math.random() * a.length) | 0];
 function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
   const g = {
     goofy: !!who.goofy, voice: who.voice || 1,
-    r: rng(seed), t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
+    r: rng(seed), tr: rng(seed ^ 0x5bd1e995), lanes: [], grow: 0, t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
     gap: 34, score: 0, tricks: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, lastGap: 20, wind: 0, vmax: TOP, steer: 0,
   };
@@ -558,24 +558,18 @@ function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
 
 function spawn(g) {
   const { r, p } = g, far = p.z + 215;
-  for (; g.treeZ < far; g.treeZ += 5.5) { // dense woods along both sides
-    const n = g.treeZ < 260 ? 1 : g.treeZ < STAGE * 4 ? 2 : 3, w = halfW(g.treeZ), c = mid(g.treeZ);
-    for (const s of [-1, 1]) for (let i = 0; i < n; i++) g.objs.push(tree(g, c + s * (w + 1.5 + i * 5 + r() * 5), g.treeZ + r() * 5));
-  }
-  while (g.next < far) {
+  while (g.next < far + 32) { // obstacles run a little ahead, so trees can be planted around them
     const z = g.next, w = halfW(z) - 2, c = mid(z), st = stageOf(z), lv = level(z), hard = Math.max(0, st - 2);
     if (z > g.pathHold) { const step = Math.min(5.5, g.lastGap * 0.33); g.path = clamp(g.path + (r() * 2 - 1) * step, -w + 4, w - 4); } // never shifts faster than a rider can steer
     const lane = c + g.path, spot = (clear) => { for (let i = 0; i < 12; i++) { const x = c + (r() * 2 - 1) * w; if (Math.abs(x - lane) > clear) return x; } return null; };
-    const opts = [['tree', 5], ['jump', 2.2]];
+    g.lanes.push([z, g.path]);
+    const opts = [['none', 5], ['jump', 2.2]]; // 'none' is breathing room
     if (st >= 2) opts.push(['log', 2 + hard * 0.2], ['skier', 2.6 + hard * 0.7], ['fence', 1.8 + hard * 0.25]);
     if (st >= 3) opts.push(['moose', 1.2 + hard * 0.25]);
-    let k = r() * opts.reduce((a, o) => a + o[1], 0), type = 'tree';
+    let k = r() * opts.reduce((a, o) => a + o[1], 0), type = 'none';
     for (const [n, wt] of opts) { if ((k -= wt) < 0) { type = n; break; } }
     let gapZ = Math.max(6.5, 20 * 0.86 ** lv) * (0.8 + r() * 0.45);
-    if (type === 'tree') {
-      const n = 1 + (r() * (1.5 + Math.min(lv, 7) * 0.75) | 0), clear = Math.max(2.3, 3.2 - lv * 0.15);
-      for (let i = 0; i < n; i++) { const x = spot(clear); if (x !== null) g.objs.push(tree(g, x, z + r() * Math.min(6, gapZ * 0.7))); }
-    } else if (type === 'jump') {
+    if (type === 'jump') {
       const size = z < 700 ? (r() * 2) | 0 : (r() * 3) | 0, d = [{ w: 3.4, l: 4, h: 0.95, vy: 7.6 }, { w: 4.8, l: 6.5, h: 1.8, vy: 10.6 }, { w: 6.6, l: 9.5, h: 3, vy: 14 }][size];
       g.objs.push({ type, x: lane, z, size, ...d });
       g.pathHold = z + 30 + size * 24; gapZ = d.l + 14 + size * 13;
@@ -590,8 +584,36 @@ function spawn(g) {
     }
     g.next += gapZ; g.lastGap = gapZ;
   }
+  plant(g, far);
 }
-const tree = (g, x, z) => ({ type: 'tree', x, z, r: 0.5, h: 5, k: (g.r() * 4) | 0, s: 5.6 + g.r() * 3.6, flip: g.r() < 0.5 });
+/** Piste trees per metre: their own difficulty curve, unrelated to how many obstacles there are. */
+const treeRate = (z) => Math.min(0.085 * 1.2 ** level(z), 0.3);
+const ROW = 5.5;
+function plant(g, far) {
+  const r = g.tr;
+  for (; g.treeZ < far; g.treeZ += ROW) {
+    const z = g.treeZ, w = halfW(z), c = mid(z), n = z < 260 ? 1 : z < STAGE ? 2 : z < STAGE * 4 ? 3 : 4;
+    for (const s of [-1, 1]) for (let i = 0; i < n; i++) g.objs.push(tree(g, c + s * (w + 1.5 + i * 4.5 + r() * 5), z + r() * 5)); // dense woods along both sides
+    if (z < 330) continue;
+    while (g.lanes.length > 1 && g.lanes[1][0] <= z - 3) g.lanes.shift(); // stands can reach back a little
+    const clear = Math.max(2.4, 3.2 - level(z) * 0.12);
+    for (g.grow += treeRate(z) * ROW; g.grow > 0;) { // scattered singles and small stands
+      const stand = r() < 0.6 ? 1 : 2 + (r() * 3 | 0), x0 = c + (r() * 2 - 1) * (w - 1), z0 = z + r() * ROW; g.grow -= stand;
+      for (let i = 0; i < stand; i++) for (let k = 0; k < 6; k++) { const x = x0 + (i || k ? (r() * 2 - 1) * (2.5 + k * 3) : 0), tz = z0 + (i ? (r() - 0.5) * 4 : 0); if (Math.abs(x - c) < w && hasRoom(g, x, tz, clear)) { g.objs.push(tree(g, x, tz)); break; } }
+    }
+  }
+}
+/** True where a tree leaves the lane, the jumps with their run-ups and landings, and the other obstacles clear. */
+function hasRoom(g, x, z, clear) {
+  const L = g.lanes, i = L.findIndex((q) => q[0] > z), a = L[i < 0 ? L.length - 1 : Math.max(0, i - 1)] || [0, 0], b = i < 0 ? a : L[i], m = mid(z);
+  if (Math.min(Math.abs(x - m - a[1]), Math.abs(x - m - b[1])) < clear || (x - m - a[1]) * (x - m - b[1]) < 0) return false;
+  for (const o of g.objs) {
+    const d = z - o.z; if (d < -16 || d > 75 || o.type === 'tree') continue;
+    if (o.type === 'jump' ? d < o.l + 12 + o.size * 13 && Math.abs(x - o.x) < o.w / 2 + 1.6 : Math.abs(d) < 3 && Math.abs(x - o.x) < o.r + 1.3) return false;
+  }
+  return true;
+}
+const tree = (g, x, z) => ({ type: 'tree', x, z, r: 0.5, h: 5, k: (g.tr() * 4) | 0, s: 5.6 + g.tr() * 3.6, flip: g.tr() < 0.5 });
 
 function say(g, text, big = 0, pts = 0) { g.msgs.unshift({ text, big, pts, t: 0 }); if (g.msgs.length > 3) g.msgs.pop(); }
 function burst(g, x, y, z, n, sp, up = 2) {
@@ -766,7 +788,7 @@ function tick(g, dt) {
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, ALL_LINES, newRun, say, burst, trickName, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, ALL_LINES, newRun, treeRate, say, burst, trickName, tick, total };
 })();
 const m11 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth } = m4;
@@ -1632,7 +1654,7 @@ const { text, textW, logo, GLYPH, INK, WHITE, GOLD, RED, DIM } = m5;
 const { save, persist, addScore, qualifies, cleanName, DEFAULT_KEYS } = m6;
 const { input, bindInput, clearInput, keyName } = m7;
 const { unlock, play, fx, volumes, ambience, suspend } = m8;
-const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid } = m9;
+const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW } = m9;
 const { buildSprites } = m10;
 const { CHARACTERS, setTexture } = m11;
 const { head, HEAD } = m12;
@@ -1868,7 +1890,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus();
-  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, fx, hold: false };
+  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase });
