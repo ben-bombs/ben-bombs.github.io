@@ -1695,14 +1695,19 @@ function drawLogo() {
   logo(tall ? ['BEN', 'BOMBS'] : ['BEN BOMBS'], W / 2 + j, Math.round((tall ? fb.h * 0.045 : fb.h * 0.05) - out * fb.h * 0.5), k);
 }
 
+/** The arrows sit clear of the longest name on the roster, so they never move while browsing. */
+function picker(W, y) {
+  const longest = (k) => Math.max(...CHARACTERS.map((c) => textW(c.name, k))) / 2 + 24, k = longest(2) + 12 > W / 2 ? 1 : 2, off = Math.ceil(longest(k));
+  return { k, off, y: W / 2 - off - 8 < 12 + textW('CREDITS') ? y - 26 : y }; // no room beside CREDITS and the gear: go above them
+}
 function titleUI() {
   const W = fb.w, H = fb.h, ch = CHARACTERS[S.char], tall = H > W * 1.15, big = tall ? 4 : 5, y = H - (tall ? 34 : 26);
   const sx = S.deny > 0 ? Math.sin(S.deny * 60) * 5 : 0, cy = Math.round(H * 0.5 - big * 3.5);
   if (ch.unlocked) { if (S.t % 1.1 < 0.8 || S.hot) btn('START', W / 2, cy, start, { k: big, pad: 14 }); else btns.push({ x: W / 2 - big * 20 - 14, y: cy - 14, w: big * 40 + 28, h: big * 7 + 28, fn: start }); }
   else btn('LOCKED', W / 2 + sx, cy, start, { k: big - 1, c: S.deny > 0 ? RED : DIM, pad: 14 });
-  const nw = textW(ch.name, 2) / 2 + 24;
-  text(ch.name, W / 2, y, ch.unlocked ? WHITE : DIM, { k: 2, align: 0.5 });
-  btn('<', W / 2 - Math.max(48, nw), y, () => pick(-1), { k: 2, pad: 10 }); btn('>', W / 2 + Math.max(48, nw), y, () => pick(1), { k: 2, pad: 10 });
+  const pk = picker(W, y);
+  text(ch.name, W / 2, pk.y + (2 - pk.k) * 4, ch.unlocked ? WHITE : DIM, { k: pk.k, align: 0.5 });
+  btn('<', W / 2 - pk.off, pk.y, () => pick(-1), { k: 2, pad: 10 }); btn('>', W / 2 + pk.off, pk.y, () => pick(1), { k: 2, pad: 10 });
   btn('CREDITS', 12, y + 4, () => openMenu('credits'), { align: 0, pad: 10 });
   gear(W - 22, y + 6, 11, () => openMenu('options'));
 }
@@ -1863,7 +1868,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus();
-  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, fx, hold: false };
+  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase });
