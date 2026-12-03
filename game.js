@@ -2253,6 +2253,78 @@ function makePost(cv) {
 
 return { makePost };
 })();
+const m26 = (() => {
+const { fb, rgb, mix, clamp, lerp, smooth, soft, noiseTex } = m3;
+const { halfW, mid } = m4;
+
+const N = noiseTex(256, 61, [8, 16, 32, 64]), ROW = 5, hash = (a, b = 0) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+const T4 = [0.06, 0.56, 0.81, 0.31, 0.69, 0.19, 0.44, 0.94], near = (d) => 13 / (13 + Math.max(-6, d) * 0.42);
+const view = { w: 0, h: 0, px: new Uint32Array(0) };
+const dot = (x, y, c) => { x |= 0; y |= 0; if (x >= 0 && y >= 0 && x < fb.w && y < fb.h) fb.px[y * fb.w + x] = c; };
+/** A snowy fir, s pixels tall, standing on (x, y) and tipped over by ang. */
+function fir(x, y, s, ang, C) {
+  const c = Math.cos(ang), n = Math.sin(ang), R = s * 1.05; if (s < 2) return;
+  for (let Y = Math.max(0, y - R | 0); Y < Math.min(fb.h, y + R); Y++) for (let X = Math.max(0, x - R | 0); X < Math.min(fb.w, x + R); X++) {
+    const dx = X + 0.5 - x, dy = y - Y - 0.5, a = (dx * c - dy * n) / s, h = (dx * n + dy * c) / s; if (h < 0 || h > 1) continue;
+    if (h < 0.13) { if (Math.abs(a) < Math.max(0.035, 0.5 / s)) fb.px[Y * fb.w + X] = C.bark; continue; }
+    const t = (h - 0.13) / 0.87 * 4, tier = t - Math.floor(t), wide = (1 - h) * 0.2 + (1 - tier) * 0.12 * (1.15 - h) + 0.015; if (Math.abs(a) > wide) continue;
+    fb.px[Y * fb.w + X] = tier < 0.34 && s > 7 ? C.dark : a < wide * 0.1 && a > wide * -0.75 && tier > 0.72 ? C.cap : a > wide * 0.35 ? C.dark : C.leaf;
+  }
+}
+/** One billow of the wall: a ball of snow in four hard tones, lit from above. */
+function billow(x, y, r, C, seed) {
+  for (let Y = Math.max(0, y - r | 0); Y < Math.min(fb.h, y + r); Y++) for (let X = Math.max(0, x - r | 0); X < Math.min(fb.w, x + r); X++) {
+    const u = (X + 0.5 - x) / r, v = (Y + 0.5 - y) / r, n = N[((Y * 9 + seed & 255) << 8) + (X * 9 + seed * 3 & 255)] - 0.5, q = u * u + v * v + n * 0.3; if (q > 1) continue;
+    const l = 1.55 - v * 2 - u * 0.7 + n * 0.9 - (q > 0.72 && v > -0.35 ? 0.9 : 0) + (T4[(Y & 1) * 4 + (X & 3)] - 0.5) * 0.5; fb.px[Y * fb.w + X] = C.snow[clamp(Math.round(l), 0, 3)];
+  }
+}
+
+/** Draws the mirror with its glass at (x, y). sky is the colours at its top and bottom, tint puts the light of the day on a colour. */
+function rear(x, y, w, h, g, sky, tint) {
+  const keep = { ...fb }; if (view.w !== w || view.h !== h) Object.assign(view, { w, h, px: new Uint32Array(w * h) }); Object.assign(fb, view);
+  const t = g.t, p = g.p, gap = Math.max(0, g.gap), k = near(gap), panic = smooth(55, 8, gap), C = { snow: [[88, 120, 190], [150, 182, 232], [208, 226, 250], [255, 255, 255]].map((c) => tint(rgb(...c))), bark: tint(rgb(70, 46, 34)), leaf: tint(rgb(34, 92, 70)), dark: tint(rgb(16, 50, 52)), cap: tint(rgb(222, 236, 252)), track: tint(rgb(96, 134, 206)), mist: tint(rgb(226, 238, 255)) };
+  const jx = Math.sin(t * 47) * panic * 1.6, jy = Math.sin(t * 61 + 1) * (0.35 + panic * 1.3), hor = h * 0.36 + jy, at = (d) => h * 1.06 + jy - (h * 1.06 + jy - hor) * (1 - near(d)), X = (wx, d) => w / 2 + jx + (wx - p.x) * w * 0.034 * near(d), tall = h * 0.92;
+  for (let Y = 0; Y < h; Y++) {
+    const s = 1 - (Y - hor) / (h * 1.06 + jy - hor), c = mix(sky[0], sky[1], clamp(Y / hor, 0, 1) * 256 | 0); if (Y < hor + 1 || s > 0.93) { fb.px.fill(c, Y * w, Y * w + w); continue; }
+    const f = 1 - s, d = (13 / f - 13) / 0.42, z = p.z - d, i5 = Math.floor(z * 5) & 2047, tr = z > 0 ? g.trail[i5] : NaN;
+    for (let i = 0; i < w; i++) { const wx = p.x + (i - w / 2 - jx) / (w * 0.034 * f), n = N[((Math.floor(z * 5) & 255) << 8) + (Math.floor(wx * 5) & 255)]; fb.px[Y * w + i] = C.snow[clamp(1.2 + n * 2.4 + (T4[(Y & 1) * 4 + (i & 3)] - 0.5) * 0.6 | 0, 0, 3)]; }
+    if (tr === tr) { const a = X(tr, d), r = Math.max(0.5, 0.2 * w * 0.034 * f * 3); for (let i = Math.round(a - r); i <= a + r; i++) dot(i, Y, C.track); }
+  }
+  const foot = at(gap), high = h * 0.2 + tall * k * 1.05;
+  for (let i = 0; i < 22; i++) { const q = (t * (0.35 + hash(i, 1) * 0.3) + hash(i)) % 1, r = high * (0.3 + q * 0.5); soft((hash(i, 2) * 1.2 - 0.1) * w + Math.sin(t * 1.3 + i) * 2, foot - high * (0.45 + q * 0.95), r * 1.25, r, i % 3 ? C.mist : C.snow[1], 205 * Math.sin(q * Math.PI)); }
+  const trees = [], front = [], n0 = Math.ceil((p.z - gap - 26) / ROW), n1 = Math.floor((p.z + 3) / ROW);
+  for (let n = Math.max(n0, 18); n <= n1; n++) for (const s of [-1, 1]) for (let j = 0; j < 2; j++) { const id = n * 4 + j * 2 + (s > 0 ? 1 : 0), z = (n + hash(id, 3) * 0.8) * ROW; if (hash(id, 9) > 0.36 + j * 0.2) trees.push({ id, d: p.z - z, x: mid(z) + s * (halfW(z) * 0.5 + j * 7 + hash(id) * 5), s: 0.75 + hash(id, 5) * 0.5, way: hash(id, 7) > 0.5 ? 1 : -1 }); }
+  trees.sort((a, b) => b.d - a.d); const thrown = [];
+  for (const q of trees) { // over: how far the front is past it
+    const over = gap - q.d < 9 ? 9 - (gap - q.d) : 0, o = over - 9, f = near(Math.min(q.d, gap)), S = tall * f * q.s; if (o > 26) continue;
+    if (o > 0 && q.id % 3 === 0) { const a = o / 26; thrown.push([X(q.x, gap) + q.way * a * 12 * k, foot - Math.sin(a * Math.PI) * (high * 0.95 + 3) - 1, Math.max(5, S * 0.85), q.way * (1 + a * 8)]); continue; }
+    if (o > 5) continue; front.push([X(q.x, q.d), at(Math.min(q.d, gap)) + Math.max(0, o) * 0.3, S, q.way * (over ? 0.1 * Math.sin(t * 40 + q.id) + smooth(2, 13, over) * 1.7 : Math.sin(t * 3 + q.id) * 0.03), C]);
+  }
+  const R = Math.max(3.2, tall * k * 0.34), cols = Math.ceil(w / (R * 1.15)) + 2, wall = tall * (k * 0.95 - 0.06);
+  const tops = thrown.splice(0); for (const a of tops) fir(...a, C);
+  for (let row = 0; row < 4; row++) for (let i = 0; i < cols; i++) {
+    const id = i + row * 57, a = hash(id, 11), q = (t * (1.5 + a * 1.1) + a * 7) % 1, r = R * (0.62 + a * 0.4 + 0.34 * Math.sin(q * Math.PI)), lump = 0.45 + 0.85 * N[((i * 23 + (t * 14 | 0) & 255) << 8) + (i * 41 & 255)];
+    billow((i - 0.5 + (row & 1) * 0.5) * R * 1.15 + Math.sin(t * 5 + a * 20) * R * 0.18 + jx, foot - wall * lump * (1 - row / 3) + (0.5 - q) * R * 0.75, r, C, id * 13 + (t * 12 | 0) * 5);
+  }
+  for (const a of front) fir(...a); // still standing, or going down
+  for (let i = 0; i < 12; i++) { const q = (t * (1.6 + hash(i, 21)) + hash(i, 22)) % 1, r = R * (0.35 + q * 0.75); soft(hash(i, 23 + Math.floor(t * 1.6 + hash(i, 22))) * w, foot + q * R * 0.8, r * 1.7, r * 0.7, C.mist, 210 * (1 - q)); }
+  for (let i = 0; i < 80; i++) {
+    const rate = 0.8 + hash(i, 31) * 0.8, u = t * rate + hash(i, 32), q = u % 1, m = Math.floor(u), a = hash(i, 33 + m % 97), b = hash(i, 35 + m % 89), x0 = a * w, px = x0 + (x0 - w / 2) * q * 0.7, py = foot - wall * 0.6 - Math.sin(q * Math.PI * 0.85) * (4 + b * high * 0.85) + q * q * (h - foot + 3) * 0.8, s = Math.max(1, (0.6 + b) * (0.7 + q * 1.5) * (0.6 + k * 1.5)) | 0;
+    if (i % 13 === 0) { const r = t * 13 + i, l = 1 + s * 0.8; for (let e = -l; e <= l; e += 0.5) dot(px + Math.cos(r) * e, py + Math.sin(r) * e, i % 2 ? C.bark : C.leaf); continue; }
+    for (let v = 0; v < s; v++) for (let e = 0; e < s; e++) dot(px + e, py + v, C.snow[v === s - 1 && s > 1 ? 1 : 3]);
+    if (s > 1) dot(px, py + s, C.snow[0]);
+  }
+  Object.assign(fb, keep); const dang = gap < 28, glass = view.px;
+  for (let j = -2; j < h + 2; j++) for (let i = -2; i < w + 2; i++) {
+    const A = x + i, B = y + j; if (A < 0 || B < 0 || A >= fb.w || B >= fb.h) continue;
+    const K = B * fb.w + A, r = Math.min(i, w - 1 - i), q = Math.min(j, h - 1 - j); if (r + q < -1) continue;
+    if (i < 0 || j < 0 || i >= w || j >= h || r + q < 3) { if (r + q >= 0) fb.px[K] = dang && Math.floor(t * 8) % 2 ? rgb(255, 50, 40) : mix(rgb(220, 230, 245), rgb(70, 84, 116), clamp(j / h, 0, 1) * 256 | 0); continue; }
+    const s = (i + j * 0.9 - w * 0.2) / w, gl = (s > 0.1 && s < 0.2) || (s > 0.24 && s < 0.27) ? 22 : 0; fb.px[K] = mix(glass[j * w + i], rgb(255, 255, 255), gl);
+  }
+}
+
+return { rear };
+})();
 const m25 = (() => {
 const { fb, ease, rgb, mix, emit, clamp, lerp, smooth, noiseTex, sprite, soft, rng } = m3;
 const { summit } = m2;
@@ -2260,6 +2332,7 @@ const { MPH, hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m4;
 const { SPR } = m20;
 const { STAND, TPOSE, ridePose, lerpPose, goofy, wings, CHARACTERS } = m21;
 const { figure, put, heroPose, riding } = m23;
+const { rear } = m26;
 const { vista, ridgeTop } = m8;
 const { text, tiny, tinyW, WHITE, GOLD, RED } = m17;
 
@@ -2701,19 +2774,10 @@ function avalanche(a, t) {
   }
 }
 
-const SHADES = [rgb(112, 146, 206), rgb(160, 190, 234), rgb(208, 226, 250), rgb(255, 255, 255)];
 /** Rear-view mirror: how close is it? */
 function mirror(x, y, w, h, g) {
-  const { px, w: W } = fb, near = clamp(1 - g.gap / 120, 0, 1), wall = h * (0.06 + near * near * 0.95), dang = g.gap < 28;
-  for (let j = -2; j < h + 2; j++) for (let i = -2; i < w + 2; i++) {
-    const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= W || Y >= fb.h) continue;
-    const k = Y * W + X; const r = Math.min(i, w - 1 - i), q = Math.min(j, h - 1 - j); if (r + q < 0) continue; if (i < 0 || j < 0 || i >= w || j >= h || r + q < 3) { px[k] = r + q < -1 ? px[k] : dang && Math.floor(g.t * 8) % 2 ? rgb(255, 50, 40) : mix(rgb(220, 230, 245), rgb(70, 84, 116), (j / h) * 256 & 255); continue; }
-    const sheen = (i + j * 0.9 - w * 0.2) / w, gl = sheen > 0.1 && sheen < 0.2 || sheen > 0.24 && sheen < 0.27 ? 34 : 0, base = h * 0.8, n = SNOW[(((j * 3 + g.t * 50) & 255) * 256) + ((i * 3) & 255)], top = base - wall * (0.75 + 0.4 * SNOW[((g.t * 24) & 255) * 256 + (((i >> 1) * 4) & 255)]);
-    const wood = base - h * 0.2 * Math.abs(((i + 3) % 9) / 4.5 - 1) - 3;
-    const c = j > base ? mix(rgb(226, 238, 252), rgb(186, 208, 240), (n * 256) | 0) : j > top ? (j < top + 1.5 ? rgb(54, 80, 146) : SHADES[clamp((SNOW[((((j >> 1) * 6 + g.t * 50) & 255) * 256) + (((i >> 1) * 6) & 255)] * 1.7 - 0.35) * 4, 0, 3) | 0]) : j > wood && Math.abs(i - w / 2) > w * (0.2 + near * 0.2) ? rgb(30, 70, 58) : mix(col(L.top), col(L.low), clamp(j / base, 0, 1) * 256 | 0);
-    px[k] = mix(rgb(LUT[c & 255], LUT[256 + ((c >> 8) & 255)], LUT[512 + ((c >> 16) & 255)]), rgb(255, 255, 255), gl);
-  }
-  text(Math.ceil(g.gap) + 'M', x + w / 2, y + h + 5, dang ? RED : WHITE, { align: 0.5 });
+  rear(x, y, w, h, g, [col(L.top), col(L.low)], (c) => rgb(LUT[c & 255], LUT[256 + ((c >> 8) & 255)], LUT[512 + ((c >> 16) & 255)]));
+  text(Math.ceil(g.gap) + 'M', x + w / 2, y + h + 5, g.gap < 28 ? RED : WHITE, { align: 0.5 });
 }
 
 return { LOOKS, setLight, lightInfo, grade, makeCam, sky, ground, keepGround, scene, speech, skillLight, snowfall, billows, avalanche, mirror };
@@ -2979,12 +3043,13 @@ function gauge(x, y, dir, at) {
 }
 function hud() {
   const g = S.g, W = fb.w, H = fb.h, a = smooth(2.2, 2.8, S.mode === 'intro' ? S.mt : 9); if (!a) return;
-  text('SCORE', 8, 8, DIM); text(num(total(g)), 8, 19, WHITE, { k: 2 }); const far = num(g.dist || 0) + 'M', rate = cleanRate(g.clean); text(far, 8, 40, GOLD); if (rate > 1) text('X' + rate, 14 + textW(far), 40, WHITE);
+  text('SCORE', 8, 8, DIM); const mw = W < 400 ? 88 : 136, mh = W < 400 ? 36 : 48, pts = num(total(g)); text(pts, 8, 19, WHITE, { k: 12 + textW(pts) * 2 > (W - mw) / 2 ? 1 : 2 }); // long scores shrink to clear the mirror
+  const far = num(g.dist || 0) + 'M', rate = cleanRate(g.clean); text(far, 8, 40, GOLD); if (rate > 1) text('X' + rate, 14 + textW(far), 40, WHITE);
   const left = MAX_WIPES - g.wipes, who = CHARACTERS[S.char].name;
   for (let i = 0; i < MAX_WIPES; i++) { // one head per wipeout left; the newest loss cracks and greys while the rider tumbles
     head(who, 8 + i * (HEAD + 4), 55, i < left ? -1 : i === left && g.p.wipe > 0 ? 1.5 - g.p.wipe : 9, left === 1 && i === 0 && Math.floor(g.t * 5) % 2 === 0);
   }
-  const mw = W < 400 ? 76 : 120, mh = W < 400 ? 28 : 38; mirror(Math.round(W / 2 - mw / 2), 8, mw, mh, g);
+  mirror(Math.round(W / 2 - mw / 2), 8, mw, mh, g);
   btn('=', W - 12, 8, () => pause(true), { k: 2, align: 1, pad: 8 });
   const mph = Math.round(g.p.v * MPH), hot = g.skill === 'kami' && mph > 102; text(mph + ' MPH', 8, hot ? H - 24 : H - 16, hot ? (mph > 165 && Math.floor(g.t * 8) % 2 ? GOLD : RED) : WHITE, { k: hot ? 2 : 1 });
   gauge(8, hot ? H - 29 : H - 20, 1, (i) => (i < g.p.v / g.vmax * 18 ? rgb(clamp(40 + i * 18, 0, 255), clamp(255 - i * 10, 0, 255), clamp(150 - i * 12, 30, 255)) : 0));
