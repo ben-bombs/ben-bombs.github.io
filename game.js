@@ -1194,10 +1194,7 @@ const helmet = { spec: 120, f: (u, v) => {
   const scuff = grain(u * 0.12, v * 0.16) > 0.975 * style.grain ? 46 : 0;
   set(104 + scuff, 121 + scuff, 137 + scuff);
 } };
-const lens = { spec: 60, f: (u, v) => { // red mirror going orange to one side, with a dark reflection down the other
-  if (u > 0.2 && u < 0.52) return set(44, 10, 18);
-  const k = smooth(0.05, -0.95, u); set(255, 34 + k * 112 + v * 14, 44 - k * 22);
-} };
+const lens = { spec: 60, f: (u, v) => { const k = clamp(Math.abs(u) / 1.1, 0, 1); set(255, 40 + k * k * 110 + v * 18, 40 - k * 16); } }; // red mirror, orange toward the edges
 const fleece = { f: (u, v) => { const n = 0.8 + 0.25 * grain(u * 0.6, v * 0.6); set(244 * n, 230 * n, 190 * n); } };
 const leather = { spec: 14, f: (u, v) => { const n = 1.02 - 0.12 * grain(u * 0.3, v * 0.3); set(238 * n, 160 * n, 34 * n); } };
 const TEX = {};
@@ -1561,7 +1558,7 @@ const BEN = {
   art: [
     '......oooo', '....oohhhh', '...ohhhhvv', '..ohllhhvv', '..ohllhhhh', '.ohllvvhhh', '.ohlhvvhhh', '.ohlhhhhhh', '.ohhhhhhhh', '.odddddddd',
     'osssssssss', 'ossggggggg', 'ossggggggg', 'ossggggggg', '.osggggggs', '.oossssssm', '..ommmmmmm', '..onnnnnnn', '...onnnnnn', '....oooooo'],
-  h: [108, 126, 144], l: [164, 184, 204], d: [70, 84, 100], v: [26, 30, 38], s: [34, 34, 42], m: [48, 48, 56], n: [126, 126, 136], lens: [[255, 34, 46], [255, 150, 26]], band: [52, 14, 22],
+  h: [108, 126, 144], l: [164, 184, 204], d: [70, 84, 100], v: [26, 30, 38], s: [34, 34, 42], m: [48, 48, 56], n: [126, 126, 136], lens: [[255, 40, 42], [255, 140, 28]],
 };
 const DALLIN = {
   art: [
@@ -1598,8 +1595,7 @@ function bakeHead(name) {
     let k = f.art[y][x < N / 2 ? x : N - 1 - x]; if (k === '.') continue;
     if (x >= N / 2 && k === 'l') k = 'h'; else if (x > 15 && k === 'h') k = 'd'; // lit from the left, like the riders
     let c = k === 'o' ? INK : f[k];
-    if (k === 'g' && f.band && (x === 6 || x === 7)) { c = f.band; lens[y * N + x] = 1; } else if (k === 'g') { const t = f.band ? clamp((x - 8) / 8, 0, 1) : clamp((y - 10) / 5, 0, 1); // Ben's lens runs red to orange sideways, past a dark reflection
-      c = f.lens[0].map((v, i) => v + (f.lens[1][i] - v) * t); if (x + y === 17 || x + y === 18) c = c.map((v) => v + (255 - v) * 0.65); lens[y * N + x] = 1; }
+    if (k === 'g') { const t = clamp((y - 10) / 5, 0, 1); c = f.lens[0].map((v, i) => v + (f.lens[1][i] - v) * t); if (x + y === 17 || x + y === 18) c = c.map((v) => v + (255 - v) * 0.65); lens[y * N + x] = 1; }
     const g = k === 'o' ? 0 : (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) * 0.45 + 34;
     live[y * N + x] = rgb(c[0] | 0, c[1] | 0, c[2] | 0); dead[y * N + x] = k === 'o' ? rgb(...INK) : rgb(g * 0.92 | 0, g * 0.97 | 0, g * 1.12 | 0);
   }
