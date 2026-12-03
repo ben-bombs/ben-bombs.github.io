@@ -1257,7 +1257,7 @@ const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', bindings: 'str
   { name: 'CIARA', unlocked: true, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.93, skin: CIARA, size: 0.97, bulk: 0.96, shoulders: 0.9, straightSleeves: 0.094, ponytail: { len: 0.62, out: 0.045 }, furHood: true, hood: 1.12, visor: 1.14,
     stats: { top: 4, trick: 5, turn: 6, jump: 10 }, skill: { id: 'angel', name: 'SNOW ANGEL', text: 'GROWS WINGS OF ICE AND GLIDES OVER EVERYTHING FOR A FEW SECONDS.' } },
   { name: 'LUKE', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1, skin: LUKE, size: 0.985, bulk: 1.03, long: true, straightSleeves: 0.098, softHood: true, hood: 1.1, visor: 1.16,
-    stats: { top: 5, trick: 6, turn: 7, jump: 7 }, skill: { id: 'kami', name: 'KAMIKAZE', text: 'NO SPEED LIMIT FOR 10 SECONDS! HOLD FORWARD TO GO FASTER, BUT HIT 200 MPH AND YOU WIPE OUT.' } },
+    stats: { top: 5, trick: 6, turn: 7, jump: 7 }, skill: { id: 'kami', name: 'KAMIKAZE', text: 'WHEEEE!' } },
   ...['mohawk', 'cowboy', 'bunny', 'horns', 'afro', 'cap'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [0.92, 1.08, 0.94, 1.16, 1, 1.05][i] }))];
 
 /** Two-bone IK: elbow/knee position bending toward pole. */
