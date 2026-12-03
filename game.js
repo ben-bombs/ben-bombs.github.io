@@ -955,20 +955,17 @@ return { at, buildVista, ridgeTop, cloudBank, vista };
 })();
 const m2 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth, noiseTex } = m3;
-const { hill, mid, halfW, ridgeW, steep } = m4;
+const { hill, ridgeW, steep } = m4;
 const { at } = m8;
 
-const MW = 256, MD = 512, X0 = -128, Z0 = -16, END = 200, CROWN = 26; // up to CROWN it draws the run as well, gently domed. One cell a metre; beyond END the run has no edge to fall off
+const MW = 256, MD = 96, X0 = -128, Z0 = -16, END = 70; // one cell a metre; beyond END the run has no edge to fall off
 const N = noiseTex(256, 41, [8, 16, 32, 64]), W8 = noiseTex(256, 47, [8]);
 let map = null;
 /** Height above (or below) the run at the same distance. */
 function rise(x, z) {
-  const a = Math.abs(x) - ridgeW(z), off = Math.abs(x - mid(z)) - halfW(z) - 15; let rid = 0, amp = 0.55;
+  const a = Math.abs(x) - ridgeW(z); if (a <= 0 || z >= END) return 0; let rid = 0, amp = 0.55;
   for (let o = 0, f = 0.34; o < 5; o++, f *= 2.03) { const v = 1 - Math.abs(at(W8, x * f + 40 + o * 31, z * f + o * 57) * 2 - 1); rid += v * v * amp; amp *= 0.54; }
-  let h = (smooth(2, 8, z) * (1 - smooth(16, CROWN, z))) * (-0.016 * Math.min(60, x * x) + (at(W8, x * 0.9 + 12, z * 0.5) - 0.5) * 0.34 * smooth(0.5, 3, Math.abs(x))); // the crest is domed and wind-worn, not ruled
-  if (a > 0 && z < END) h += (1 - smooth(70, END, z)) * (-0.24 * a * a / (a + 4) - 0.0042 * a * a + (rid - 0.42) * (smooth(0.4, 5, a) * 2.1 + smooth(8, 40, a) * 8));
-  if (off > 0 && z > 40) h += smooth(0, 42, off) * smooth(40, 120, z) * (1 - smooth(380, 490, z)) * (1 - smooth(78, 122, Math.abs(x))) * (5 + rid * 34);
-  return h;
+  return (1 - smooth(18, END, z)) * Math.min(0, -0.26 * a * a / (a + 4) + (rid - 0.5) * (smooth(0.4, 5, a) * 1.6 + smooth(8, 40, a) * 5));
 }
 function buildSummit() {
   const H = new Float32Array(MW * MD), g = (x, z) => H[clamp(z, 0, MD - 1) * MW + clamp(x, 0, MW - 1)], lit = [new Float32Array(MW * MD), new Float32Array(MW * MD)], rock = new Float32Array(MW * MD);
@@ -993,9 +990,9 @@ function look4(x, z, right) {
  * (0 left to 1 right), glit how much each column glitters, far the end of the view, quick for slow devices.
  */
 function summit(cam, look) {
-  if (cam.z > 480) return; const { w: W, h: H, px } = fb, near = 0.7, K = look.quick ? 1.085 : 1.055, n = Math.ceil(Math.log(look.far / near) / Math.log(K)), inv = 1 / cam.f, right = smooth(0.42, 0.62, look.sun), row = [];
-  for (let i = 0; i < n; i++) { const d = near * K ** i, z = cam.z + d; row.push({ d, z, y: cam.y - hill(z), s: cam.f / d, rw: z < CROWN ? -1 : z < END ? ridgeW(z) : 1e9, c: mid(z), hw: z > 40 && z < 495 ? halfW(z) + 15 : 1e9, sl: (hill(z + 1.5) - hill(z - 1.5) + steep(z) * 3) * 0.9 - steep(z) * 0.3, fog: look.mist(d * 0.8), shine: smooth(3, 46, d), fx: T4.map((j) => 2 ** -Math.floor(Math.log2(Math.max(0.016, d * inv * 0.8)) + j)), fz: T4.map((j) => 2 ** -Math.floor(Math.log2(Math.max(0.03, d * d * inv / 1.6)) + j)) }); }
-  const hit = (r, x) => Math.abs(x) > r.rw || Math.abs(x - r.c) > r.hw;
+  if (cam.z > END) return; const { w: W, h: H, px } = fb, near = 0.7, K = look.quick ? 1.085 : 1.055, n = Math.ceil(Math.log(look.far / near) / Math.log(K)), inv = 1 / cam.f, right = smooth(0.42, 0.62, look.sun), row = [];
+  for (let i = 0; i < n; i++) { const d = near * K ** i, z = cam.z + d; row.push({ d, z, y: cam.y - hill(z), s: cam.f / d, rw: z < END ? ridgeW(z) : 1e9, sl: (hill(z + 1.5) - hill(z - 1.5) + steep(z) * 3) * 0.9 - steep(z) * 0.3, fog: look.mist(d * 0.8), shine: smooth(3, 46, d), fx: T4.map((j) => 2 ** -Math.floor(Math.log2(Math.max(0.016, d * inv * 0.8)) + j)), fz: T4.map((j) => 2 ** -Math.floor(Math.log2(Math.max(0.03, d * d * inv / 1.6)) + j)) }); }
+  const hit = (r, x) => Math.abs(x) > r.rw;
   for (let X = 0; X < W; X++) {
     const m = (X + 0.5 - cam.cx) * inv; let top = H, pd = near * 0.8, py = H + 400;
     for (let i = 0; i < n && top > 0; i++) {
@@ -1004,8 +1001,8 @@ function summit(cam, look) {
         const e = Math.max(0, Math.ceil(y)), near_ = i && (out !== hit(row[i - 1], cam.x + m * pd));
         if (out || near_) for (let Y = Math.min(H, Math.ceil(top)) - 1; Y >= e; Y--) {
           const k = Y * W + X, q = py > y ? clamp((py - Y) / (py - y), 0, 1) : 1, D = 1 / lerp(1 / pd, 1 / d, q), wx = cam.x + m * D, wz = cam.z + D;
-          if (near_ && px[k] >= 0xff000000 && Math.abs(wx) <= (wz < CROWN ? -1 : wz < END ? ridgeW(wz) : 1e9) && Math.abs(wx - r.c) <= r.hw) continue; // the run already covers this one
-          const c = paint(wx, wz, X, Y, look, right, r); if (c) px[k] = c;
+          if (near_ && px[k] >= 0xff000000 && Math.abs(wx) <= (wz < END ? ridgeW(wz) : 1e9)) continue; // the run already covers this one
+          px[k] = paint(wx, wz, X, Y, look, right, r);
         }
         top = y;
       }
@@ -1015,13 +1012,14 @@ function summit(cam, look) {
 }
 const T4 = [0.06, 0.56, 0.81, 0.31, 0.69, 0.19, 0.44, 0.94];
 function paint(x, z, X, Y, look, right, r) {
-  look4(x, z, right); const bump = look.bump, h = hAt, l = lAt, j = T4[(Y & 1) * 4 + (X & 3)], g = at(N, x * 9 + 30, z * 9 + h * 11) - 0.5; if (h < -14 && smooth(15, 36, -h) + g * 0.7 > 0.25 + j * 0.5) return 0; // cloud laps at the foot of the slopes
+  look4(x, z, right); const bump = look.bump, h = hAt, l = lAt, j = T4[(Y & 1) * 4 + (X & 3)], g = at(N, x * 9 + 30, z * 9 + h * 11) - 0.5;
   const ji = (Y & 1) * 4 + (X & 3), fx = r.fx[ji], fz = r.fz[ji];
   const b = bump[((Math.floor(z * fz) & 255) << 8) + (Math.floor(x * fx) & 255)], c = bump[((Math.floor(z * 1.6 + j) & 255) << 8) + (Math.floor(x * 1.4 + j) & 255)], w = bump[((Math.floor(z * 0.32 + j) & 255) << 8) + (Math.floor(x * 0.34 + j) & 255)]; let t;
-  if (z > CROWN || Math.abs(x) > 4) { const bare = rAt + g * 0.8 + c * 0.1; if (bare > 0.74) { // rock, in beds that follow the height, with snow caught on the ledges
+  const bare = rAt + g * 0.8 + c * 0.1;
+  if (bare > 0.74) { // rock, in beds that follow the height, with snow caught on the ledges
     const bed = at(N, x * 4, h * 34 + z * 3) - 0.5, crack = at(N, x * 17 + h * 5, z * 17 + h * 23) - 0.5; t = clamp(0.44 + l * 0.95 + bed * 0.85 + crack * 0.5 + (j - 0.5) * 0.08, 0, 1);
     if (bed > 0.13 + (bare - 0.74) * 0.25) return mix(rgb(lerp(120, 250, t) | 0, lerp(150, 250, t) | 0, lerp(216, 252, t) | 0), look.FOG, r.fog); t = Math.floor(t * 7) / 7; return mix(rgb(lerp(36, 190, t) | 0, lerp(42, 180, t) | 0, lerp(74, 188, t) | 0), look.FOG, r.fog);
-  } }
+  }
   t = clamp((36 + l * 54 + b * 10 + c * 8 + w * 11 + look.glit[X] * r.shine * (12 + b * 12)) / 63 + r.sl, 0, 1); const q = t < 0.55 ? t / 0.55 : (t - 0.55) / 0.45; // the same snow as the run
   return mix(t < 0.55 ? rgb(lerp(104, 206, q) | 0, lerp(140, 224, q) | 0, lerp(212, 250, q) | 0) : rgb(lerp(206, 255, q) | 0, lerp(224, 254, q) | 0, 250), look.FOG, r.fog);
 }
@@ -2355,7 +2353,7 @@ function ground(cam, g) {
     const c = mid(wz), hw = halfW(wz), amp = 8.5 * (1 - smooth(12, 110, d)) + 2.5, far = smooth(3, 46, d), swell = 12 * (1 - smooth(60, 140, d));
     const groom = wz > 30 ? smooth(60, 8, d) * smooth(420, 260, wz) * smooth(0.075, 0.025, m) : 0;
     let x = cam.x - cam.cx * m, k = y * W;
-    const rw = wz < 200 ? ridgeW(wz) : 1e9;
+    const rw = wz < 70 ? ridgeW(wz) : 1e9;
     for (let i = 0; i < W; i++, k++, x += m) {
       const edge = rw - Math.abs(x); if (edge < 0) continue; // off the ridge: the mountain's shoulders are drawn next
       const n = bump[ROW[i & 3] + (Math.floor(x * INV[i & 3]) & 255)], jit = T4[(y & 1) * 4 + (i & 3)], b = bump[VB[i & 3] + (Math.floor(x * 1.4 + jit) & 255)], off = Math.abs(x - c) - hw;
