@@ -601,10 +601,16 @@ const G = 15.5, PI = Math.PI;
 const MPH = 2.6; // speedometer scale
 /** Rider stats run 1 to 10, and 5 is the standard rider. */
 const STAT = { top: (n) => (90 + n * 2) / MPH, trick: (n) => 0.75 + n * 0.05, turn: (n) => 0.75 + n * 0.05, jump: (n) => 0.8 + n * 0.04 };
-/** on: seconds a skill lasts. cd: seconds before it is ready again. */
-const SKILLS = { show: { on: 10, cd: 25 }, wave: { on: 0, cd: 20 }, blink: { on: 0, cd: 2.5 }, angel: { on: 4.5, cd: 20 }, kami: { on: Infinity, cd: 0, crash: 8 } };
-const LIMIT = 200 / MPH; // KAMIKAZE: 100 to 200 MPH takes 30 s of holding forward, each MPH slower to gain than the last
-const PUSH = (from) => (LIMIT - from) * (Math.exp(3) - 1) / 3 / 30, BLINK = 6.5, WAVE = 95;
+/** on: seconds a skill lasts. cd: cooldown after each use. fill: seconds of riding at 100 MPH from empty to full (tricks add more). cost: share of the charge one use takes. */
+const SKILLS = { show: { on: 10, cd: 4, fill: 36, cost: 1 }, wave: { on: 0, cd: 4, fill: 32, cost: 1 }, blink: { on: 0, cd: 1.5, fill: 24, cost: 1 / 3 }, angel: { on: 4.5, cd: 4, fill: 32, cost: 1 }, kami: { on: 10, cd: 4, fill: 32, cost: 1 } };
+const canUse = (g) => !g.on && !g.cd && g.charge >= SKILLS[g.skill].cost - 1e-6;
+/** Riding fills the charge slowly, landed tricks and air in chunks. Nothing charges while a skill is running or cooling down, except Jamay's, which holds several uses. */
+function charge(g, n) {
+  const def = SKILLS[g.skill]; if (!def || g.charge >= 1 || g.on > 0 || (g.cd > 0 && def.cost === 1)) return;
+  const had = Math.floor(g.charge / def.cost + 1e-6); g.charge = Math.min(1, g.charge + n); if (Math.floor(g.charge / def.cost + 1e-6) > had) fx('ready');
+}
+const LIMIT = 200 / MPH; // KAMIKAZE: 100 to 200 MPH takes 9 of its 10 s of holding forward, each MPH slower to gain than the last
+const PUSH = (from) => (LIMIT - from) * (Math.exp(2) - 1) / 2 / 9, BLINK = 6.5, WAVE = 95;
 const LINES = ['PIZZA!', 'MY BAD!', 'FRENCH FRIES!', 'HOW DO I STOP?', 'IS THIS GREEN?', 'ON YOUR LEFT! NO, RIGHT!', 'WHOOOA!', 'WHERE IS THE LODGE?', 'MY LEGS ARE BROCCOLI', 'I PAID 280 BUCKS FOR THIS', 'ARE THESE SKIS ON WRONG?',
   'I SAW THIS ON YOUTUBE', 'LESSONS ARE FOR COWARDS', 'IS SNOW ALWAYS THIS COLD?', 'DO MOOSE BITE?', 'BRAKES? WHAT BRAKES?', 'HOLD MY COCOA', 'WHICH WAY IS DOWN?', 'IS THAT CLOUD GETTING CLOSER?', 'I CAN TOTALLY DO A FLIP', 'WHO PUT A HILL HERE?', 'I THINK I AM A NATURAL', 'ARE WE IN FRANCE?', 'MOM, FILM THIS!'];
 const CRASHED = ['WHO PUT THAT THERE?', 'I MEANT TO DO THAT', 'THE TREE STARTED IT', 'DID ANYONE SEE THAT?', 'TELL MY SKIS I LOVE THEM', 'FIVE MORE MINUTES', 'IS MY HOT DOG OK?', 'SNOW TASTES LIKE SNOW', 'I LIVE HERE NOW', 'CAN I GET A REFUND?', '10 OUT OF 10 LANDING', 'WRONG PEDAL', 'I FOUND THE LODGE'];
@@ -616,7 +622,7 @@ const any = (a) => a[(Math.random() * a.length) | 0];
 function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
   const st = (k) => STAT[k](who.stats?.[k] ?? 5);
   const g = {
-    skill: who.skill?.id || '', on: 0, cd: 0, wob: 0, wobT: 0, wave: null, blink: null, slide: 0, trick: st('trick'), turn: st('turn'), jump: st('jump'),
+    skill: who.skill?.id || '', on: 0, cd: 0, charge: 0, wob: 0, wobT: 0, wave: null, blink: null, slide: 0, trick: st('trick'), turn: st('turn'), jump: st('jump'),
     goofy: !!who.goofy, voice: who.voice || 1, oof: who.oof || 'grunt',
     r: rng(seed), tr: rng(seed ^ 0x5bd1e995), lanes: [], grow: 0, t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, peak: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, flew: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
@@ -693,7 +699,7 @@ function wipeout(g, why) {
   const p = g.p; if (p.wipe > 0 || p.safe > 0 || (p.flew && p.air)) return false; // nothing can touch an angel between takeoff and landing
   p.wipe = 1.5; p.tumble = 0; p.combo = 0; g.combo = 0; g.wipes++; g.shake = 1;
   p.yawT = p.yaw; p.gSpin = 0; g.wob = g.wobT = 0;
-  if (g.on > 0) { g.on = 0; g.cd = SKILLS[g.skill].crash || SKILLS[g.skill].cd; }
+  if (g.on > 0) { g.on = 0; g.cd = SKILLS[g.skill].cd; }
   const left = MAX_WIPES - g.wipes; g.out = left <= 0;
   say(g, left === 1 ? 'LAST CHANCE!' : left > 0 ? left + ' WIPEOUTS LEFT' : 'THAT WAS NUMBER ' + MAX_WIPES, 0); say(g, g.out ? 'WIPED OUT!' : 'WIPEOUT!', 2); if (why) say(g, why, 0);
   fx('crash'); fx(g.oof, g.voice); burst(g, p.x, p.y + 0.4, p.z, 46, 9, 5);
@@ -742,16 +748,16 @@ function land(g) {
   const f = Math.abs(flips), sw = isSwitch(p.yaw0);
   if (p.peak >= 0.5) { // only landed jumps count, for points and for the record
     const h = Math.round(p.peak * 10) / 10, [name, rate] = airClass(h), a = Math.max(10, Math.round(h * rate / 10) * 10) * x2;
-    g.high = Math.max(g.high, h); g.score += a; say(g, `${name} ${h.toFixed(1)}M`, 0, a);
+    g.high = Math.max(g.high, h); g.score += a; say(g, `${name} ${h.toFixed(1)}M`, 0, a); charge(g, h < 3.5 ? 0.01 : h < 8 ? 0.05 : 0.1);
   }
   let pts = f * f * 400 + halves * halves * 60 + halves * 60;
   if (f && halves) pts *= 1.5;
   if (pts) {
     g.combo = g.comboT > 0 ? Math.min(g.combo + 1, 8) : 1; g.comboT = 6;
     pts = Math.round(pts * (1 + (g.combo - 1) * 0.5) / 10) * 10 * x2; g.score += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts);
-    say(g, trickName(flips, turns, sw, g.goofy, p.pop > 0) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves);
+    say(g, trickName(flips, turns, sw, g.goofy, p.pop > 0) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves); charge(g, f * 0.2 + halves * 0.06);
     p.v = Math.max(p.v, Math.min(g.vmax * 1.08, p.v + 3 + f * 2)); g.gap += 4 + f * 4;
-  } else if (p.airT > 1.1 && !input.touch && !p.flew) { const a = Math.round(p.airT * 10) * 10 * x2; g.score += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); }
+  } else if (p.airT > 1.1 && !input.touch && !p.flew) { const a = Math.round(p.airT * 10) * 10 * x2; g.score += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); charge(g, 0.05); }
 }
 
 function bonk(g, o, why) {
@@ -790,11 +796,11 @@ function bound(x, z) { const c = mid(z), w = halfW(z) + 5; x = clamp(x, c - w, c
 function useSkill(g, launch) {
   const p = g.p, dash = input.dash, press = g.skill === 'blink' ? dash : input.skill; input.dash = input.skill = 0;
   if (!SKILLS[g.skill] || !press || p.wipe > 0) return;
-  if (using(g, 'kami')) { g.on = 0; say(g, 'CAME TO YOUR SENSES'); fx('blip'); return; }
-  if (g.on > 0 || g.cd > 0) { fx('deny'); return; }
+  if (using(g, 'kami')) { g.on = 0; g.cd = SKILLS.kami.cd; say(g, 'CAME TO YOUR SENSES'); fx('blip'); return; }
+  if (!canUse(g)) { fx('deny'); return; }
   const to = bound(p.x + dash * BLINK, p.z);
   if (g.skill === 'blink' && Math.abs(to - p.x) < 1) { fx('deny'); return; }
-  g.on = SKILLS[g.skill].on; if (!g.on) g.cd = SKILLS[g.skill].cd; fx(g.skill);
+  g.charge = Math.max(0, g.charge - SKILLS[g.skill].cost); g.on = SKILLS[g.skill].on; if (!g.on) g.cd = SKILLS[g.skill].cd; fx(g.skill);
   if (g.skill === 'blink') {
     burst(g, p.x, p.y + 0.8, p.z, 14, 5, 3, rgb(206, 176, 255)); g.slide += p.x - to; g.blink = { t: 0, from: p.x, to }; p.x = to; burst(g, p.x, p.y + 0.8, p.z, 18, 6, 4, rgb(240, 226, 255)); // g.slide lets the camera glide after the rider
   } else if (g.skill === 'wave') { g.wave = { t: 0, x: p.x, z: p.z }; g.shake = 1; g.gap = Math.min(120, g.gap + 30); say(g, 'SHOCKWAVE!', 1); }
@@ -808,10 +814,11 @@ function skills(g, dt) {
     g.on = Math.max(0, g.on - dt); if (g.skill === 'angel' && !p.air) g.on = 0;
     if (!g.on) g.cd = def.cd;
     if (Math.random() < dt * 70) burst(g, p.x + (g.skill === 'angel' ? (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 0.7) : (Math.random() - 0.5) * 0.8), p.y + (g.skill === 'angel' ? 1 + Math.random() * 1.2 : 0.1), p.z - 0.3, 1, 2, g.skill === 'kami' ? 2.5 : 1.5, { show: any(PARTY), angel: rgb(170, 224, 255), kami: any(FLAME) }[g.skill]);
-  } else if (g.cd > 0 && (g.cd -= dt) <= 0) { g.cd = 0; if (g.skill !== 'blink') fx('ready'); }
+  } else g.cd = Math.max(0, g.cd - dt);
+  if (p.wipe <= 0) charge(g, dt * Math.min(1.1, p.v * MPH / 100) / def.fill);
   g.slide *= Math.exp(-6 * dt);
   if (g.blink && (g.blink.t += dt) > 0.5) g.blink = null;
-  const mph = p.v * MPH; g.wob = using(g, 'kami') || g.wobT ? smooth(168, 200, mph) : 0;
+  const mph = p.v * MPH; g.wob = using(g, 'kami') || g.wobT ? smooth(180, 200, mph) : 0;
   if (g.wobT || mph > 199.8) { // too fast: no saving it now
     if (!g.wobT) { say(g, 'SPEED WOBBLES!', 2); fx('wobble'); }
     g.wobT += dt; g.wob = 1; if (g.wobT > 1.1 && wipeout(g, 'HIT 200 MPH')) return;
@@ -848,7 +855,7 @@ function tick(g, dt) {
     if (p.wipe <= 0) { p.wipe = 0; p.safe = 1.7; p.yaw = p.yawT = 0; p.flip = p.flipT = 0; p.v = 9; p.vy = 0; input.flipTap = 0; }
   } else if (!p.air) {
     const wild = using(g, 'kami') || g.wobT > 0, cruise = lerp(24, 31, smooth(0, 7000, d)), tgt = thr >= 0 ? lerp(cruise, vmax, thr) : lerp(cruise, vmin, -thr);
-    if (wild && p.v > vmax - 0.3 && thr > 0.6) p.v = Math.min(LIMIT, p.v + PUSH(vmax) * Math.exp(-3 * Math.max(0, p.v - vmax) / (LIMIT - vmax)) * dt);
+    if (wild && p.v > vmax - 0.3 && thr > 0.6) p.v = Math.min(LIMIT, p.v + PUSH(vmax) * Math.exp(-2 * Math.max(0, p.v - vmax) / (LIMIT - vmax)) * dt);
     else if (p.v > vmax && wild) p.v = Math.max(vmax, p.v - (thr < -0.3 ? 14 : 5) * dt);
     else p.v += clamp(tgt - p.v, -14 * dt, (thr > 0.6 ? 17 : p.v < 16 ? 11 : 7) * dt) - Math.abs(steer) * dt * 1.1;
   }
@@ -919,7 +926,7 @@ function tick(g, dt) {
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, SKILLS, LIMIT, ALL_LINES, newRun, treeRate, say, burst, trickName, airClass, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, SKILLS, canUse, LIMIT, ALL_LINES, newRun, treeRate, say, burst, trickName, airClass, tick, total };
 })();
 const m18 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth } = m10;
@@ -1246,11 +1253,11 @@ const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', bindings: 'str
   { name: 'DALLIN', unlocked: true, hat: 'helmet', bindings: 'step', goofy: true, voice: 0.92, skin: DALLIN, bulk: 1.05, straightSleeves: 0.09, hood: 1.2, visor: 1.14, blunt: true,
     stats: { top: 10, trick: 4, turn: 5, jump: 6 }, skill: { id: 'wave', name: 'SHOCKWAVE', text: 'BLASTS TREES, SKIERS AND MOOSE OUT OF THE WAY, AND SHOVES THE AVALANCHE BACK.' } },
   { name: 'JAMAY', unlocked: true, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 1, skin: JAMAY, size: 0.94, bulk: 0.95, shoulders: 0.88, baggy: true, straightSleeves: 0.094, ponytail: { len: 1, out: 0 }, hood: 1.22, visor: 1.14, blunt: true,
-    stats: { top: 4, trick: 6, turn: 10, jump: 5 }, skill: { id: 'blink', name: 'BLINK', text: 'TELEPORTS A SHORT WAY LEFT OR RIGHT IN A FLASH OF LIGHT, EVEN IN MID-AIR.' } },
+    stats: { top: 4, trick: 6, turn: 10, jump: 5 }, skill: { id: 'blink', name: 'BLINK', text: 'TELEPORTS LEFT OR RIGHT IN A FLASH OF LIGHT, EVEN IN MID-AIR. A FULL CHARGE HOLDS 3.' } },
   { name: 'CIARA', unlocked: true, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.93, skin: CIARA, size: 0.97, bulk: 0.96, shoulders: 0.9, straightSleeves: 0.094, ponytail: { len: 0.62, out: 0.045 }, furHood: true, hood: 1.12, visor: 1.14,
     stats: { top: 4, trick: 5, turn: 6, jump: 10 }, skill: { id: 'angel', name: 'SNOW ANGEL', text: 'GROWS WINGS OF ICE AND GLIDES OVER EVERYTHING FOR A FEW SECONDS.' } },
   { name: 'LUKE', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1, skin: LUKE, size: 0.985, bulk: 1.03, long: true, straightSleeves: 0.098, softHood: true, hood: 1.1, visor: 1.16,
-    stats: { top: 5, trick: 6, turn: 7, jump: 7 }, skill: { id: 'kami', name: 'KAMIKAZE', text: 'NO SPEED LIMIT! HOLD FORWARD TO CREEP TOWARD 200 MPH. REACH 200 AND YOU WIPE OUT.' } },
+    stats: { top: 5, trick: 6, turn: 7, jump: 7 }, skill: { id: 'kami', name: 'KAMIKAZE', text: 'NO SPEED LIMIT FOR 10 SECONDS! HOLD FORWARD TO GO FASTER, BUT HIT 200 MPH AND YOU WIPE OUT.' } },
   ...['mohawk', 'cowboy', 'bunny', 'horns', 'afro', 'cap'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [0.92, 1.08, 0.94, 1.16, 1, 1.05][i] }))];
 
 /** Two-bone IK: elbow/knee position bending toward pole. */
@@ -1953,7 +1960,7 @@ const { save, persist, addScore, qualifies, wipeScores, cleanName, DEFAULT_KEYS 
 const { unlocks, sha256, stretch } = m13;
 const { input, bindInput, clearInput, keyName } = m14;
 const { unlock, play, fx, volumes, ambience, suspend } = m15;
-const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, SKILLS } = m16;
+const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, SKILLS, canUse } = m16;
 const { buildSprites } = m17;
 const { CHARACTERS, setTexture } = m18;
 const { head, HEAD } = m19;
@@ -2132,17 +2139,17 @@ function menuUI() {
   }
 }
 
-/** Skill meter: fills as it recharges, drains while in use. On touch it is also the button. */
+/** Skill meter: fills as it charges, drains while in use, then greys out and empties for the cooldown. On touch it is also the button. */
 function skillUI(g, W, H) {
   const ch = CHARACTERS[S.char], def = SKILLS[g.skill]; if (!def) return;
-  const on = g.on > 0, full = on ? (def.on === Infinity ? 1 : g.on / def.on) : 1 - g.cd / Math.max(def.cd, g.cd, def.crash || 0.1), ready = !on && !g.cd, pulse = ready && Math.floor(g.t * 2.5) % 2, c = on ? RED : ready ? GOLD : DIM, dash = g.skill === 'blink';
+  const on = g.on > 0, cool = !on && g.cd > 0, full = on ? g.on / def.on : cool && def.cost === 1 ? g.cd / def.cd : g.charge, ready = canUse(g), fill = on ? rgb(255, 90, 50) : ready ? rgb(255, 206, 60) : cool ? rgb(120, 124, 138) : rgb(80, 170, 255), pulse = ready && Math.floor(g.t * 2.5) % 2, c = on ? RED : ready ? GOLD : DIM, dash = g.skill === 'blink';
   if (!input.touch) {
     const keys = dash ? `${keyName(save.keys.dashL)}/${keyName(save.keys.dashR)}` : keyName(save.keys.skill); text(`${keys}: ${ch.skill.name}`, W - 8, H - 16, c, { align: 1 });
-    for (let i = 0; i < 20; i++) rect(W - 107 + i * 5, H - 27, 4, 7, i < full * 20 ? (on ? rgb(255, 90, 50) : ready ? (pulse ? rgb(255, 246, 170) : rgb(255, 206, 60)) : rgb(110, 150, 220)) : rgb(60, 84, 130));
+    for (let i = 0; i < 20; i++) rect(W - 107 + i * 5, H - 27, 4, 7, i < Math.floor(full * 20 + 1e-6) ? (pulse ? rgb(255, 246, 170) : fill) : rgb(60, 84, 130));
     return;
   }
   const r = 25; for (const [x, label, go] of dash ? [[r + 10, '<', () => { input.dash = -1; }], [W - r - 10, '>', () => { input.dash = 1; }]] : [[W - r - 10, 'GO', () => { input.skill = 1; }]]) {
-    const y = H - 72; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const d = Math.hypot(i, j); if (d > r) continue; const a = (Math.atan2(i, -j) / (Math.PI * 2) + 1) % 1; tint(x + i, y + j, 1, 1, d > r - 4 ? (a < full ? (on ? rgb(255, 90, 50) : ready ? rgb(255, 206, 60) : rgb(110, 150, 220)) : rgb(40, 60, 104)) : rgb(14, 28, 66), d > r - 4 ? 240 : 130); }
+    const y = H - 72; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const d = Math.hypot(i, j); if (d > r) continue; const a = (Math.atan2(i, -j) / (Math.PI * 2) + 1) % 1; tint(x + i, y + j, 1, 1, d > r - 4 ? (a < full ? fill : rgb(40, 60, 104)) : rgb(14, 28, 66), d > r - 4 ? 240 : 130); }
     btns.push({ x: x - r - 6, y: y - r - 6, w: r * 2 + 12, h: r * 2 + 12, fn: go }); text(label, x, y - 7, c, { k: 2, align: 0.5 });
   }
   text(ch.skill.name, W - 8, H - 40, c, { align: 1 });
@@ -2169,7 +2176,7 @@ function introUI() {
   const W = fb.w, H = fb.h, t = S.mt, k = W < 400 ? 3 : 5;
   if (t > 1.1 && t < 2.5 && Math.floor(t * 9) % 4) text('AVALANCHE!', W / 2, H * 0.24, RED, { k, align: 0.5 });
   if (t > 2.5) text('BOMB IT!', W / 2, H * 0.24, GOLD, { k: k + (t < 2.6 ? 1 : 0), align: 0.5 });
-  if (t > 1.6) { const l = input.touch ? ['DRAG TO STEER, TAP TO JUMP', 'DRAG UP TO GO FASTER', `${skillKeys(CHARACTERS[S.char])}: ${CHARACTERS[S.char].skill.name}`] : [`${keyName(save.keys.left)}/${keyName(save.keys.right)} STEER   ${keyName(save.keys.fast)}/${keyName(save.keys.slow)} SPEED`, `${keyName(save.keys.jump)} JUMP   ARROWS: TRICKS`, `${skillKeys(CHARACTERS[S.char])}: ${CHARACTERS[S.char].skill.name}`]; l.forEach((s, i) => text(s, W / 2, H * 0.84 + i * 14, WHITE, { align: 0.5 })); }
+  if (t > 1.6) { const l = input.touch ? ['DRAG TO STEER, TAP TO JUMP', 'DRAG UP TO GO FASTER', `${skillKeys(CHARACTERS[S.char])}: ${CHARACTERS[S.char].skill.name}`, 'RIDING AND BIG AIR CHARGE IT'] : [`${keyName(save.keys.left)}/${keyName(save.keys.right)} STEER   ${keyName(save.keys.fast)}/${keyName(save.keys.slow)} SPEED`, `${keyName(save.keys.jump)} JUMP   ARROWS: TRICKS`, `${skillKeys(CHARACTERS[S.char])}: ${CHARACTERS[S.char].skill.name}`, 'RIDING CHARGES IT, TRICKS CHARGE IT FASTER']; l.forEach((s, i) => text(s, W / 2, H * 0.84 + i * 14, WHITE, { align: 0.5 })); }
 }
 
 function overUI() {
