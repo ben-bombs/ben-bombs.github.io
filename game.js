@@ -1076,8 +1076,8 @@ const sweatshirt = { spec: 4, f: (u, v) => { // washed black, with a ribbed hem
 } };
 const hair = { spec: 30, f: (u, v) => { const n = 0.94 + 0.13 * Math.sin(u * 120 + Math.sin(v * 14) * 0.8), k = clamp(1 - v * 2.4, 0, 1); set((84 + k * 52) * n, (56 + k * 34) * n, (40 + k * 18) * n); } }; // lighter toward the ends
 const JAMAY = {
-  helmet: whiteShell, lens: visor, jacket: sweatshirt, hoodie: sweatshirt, hair, mask: solid(232, 186, 160, 0.04), glove: solid(40, 40, 47, 0.12), pants: solid(148, 146, 160, 0.12), boot: solid(40, 39, 46, 0.1),
-  deck: graphic('jamay', [206, 208, 206], { raw: true }), base: graphic('jamayBase', [200, 202, 200], { raw: true, mirror: -1 }), edge: solid(96, 98, 108, 0), bind: solid(38, 38, 46, 0.06, 50), pad: solid(24, 24, 30, 0.06),
+  helmet: whiteShell, lens: visor, jacket: sweatshirt, hoodie: sweatshirt, hair, mask: solid(232, 186, 160, 0.04), glove: solid(234, 235, 242, 0.07), pants: solid(232, 233, 241, 0.07), boot: solid(40, 39, 46, 0.1),
+  deck: graphic('jamay', [206, 208, 206], { raw: true }), base: graphic('jamayBase', [200, 202, 200], { raw: true, mirror: -1 }), edge: solid(96, 98, 108, 0), bind: solid(134, 108, 206, 0.06, 50), pad: solid(86, 64, 150, 0.06),
 };
 const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1.06 },
   { name: 'DALLIN', unlocked: true, hat: 'helmet', bindings: 'step', goofy: true, voice: 0.92, skin: DALLIN, bulk: 1.05, straightSleeves: 0.09, hood: 1.2, visor: 1.14, blunt: true },
@@ -1152,7 +1152,7 @@ function rider(p, ch, skin = {}, hi = 1) {
   if (ch.ponytail) { // out from under the helmet, over the hood and down the back
     const root = add(add(hc, hf, -0.105), up, -0.075), at = (d, out, side) => add(add(add(p.neck, Z, -out), U, -d), R, side), hang = (c, r, v, flat = 0.75) => ({ c, rx: r, rz: r * flat, v, ur: 0.06 });
     loft([hang(at(0.43, 0.175, 0.03), 0.012, 0), hang(at(0.4, 0.18, 0.026), 0.032, 0.03), hang(at(0.3, 0.195, 0.012), 0.05, 0.13), hang(at(0.18, 0.205, -0.006), 0.058, 0.25), hang(at(0.06, 0.205, -0.006), 0.056, 0.37), hang(at(-0.04, 0.185, 0), 0.046, 0.47), hang(root, 0.034, 0.58)], R, Z, U, m.hair, 14);
-    ball(add(root, up, -0.012), 0.04, m.glove, 8); // hair tie
+    ball(add(root, up, -0.012), 0.04, m.boot, 8); // hair tie
   }
   if (hat === 'helmet') {
     blob(add(hc, up, 0.015), hr, up, hf, 0.13, 0.142, 0.15, m.helmet, hi > 1 ? 40 : 18, hi > 1 ? 26 : 12);
