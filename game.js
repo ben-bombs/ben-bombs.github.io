@@ -830,7 +830,7 @@ function skills(g, dt) {
   if (g.on > 0) {
     g.on = Math.max(0, g.on - dt); if (g.skill === 'angel' && !p.air) g.on = 0;
     if (!g.on) g.cd = def.cd;
-    if (Math.random() < dt * 70) burst(g, p.x + (g.skill === 'angel' ? (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 0.7) : (Math.random() - 0.5) * 0.8), p.y + (g.skill === 'angel' ? 1 + Math.random() * 1.2 : 0.1), p.z - 0.3, 1, 2, g.skill === 'kami' ? 2.5 : 1.5, { show: any(PARTY), angel: rgb(170, 224, 255), kami: any(FLAME) }[g.skill]);
+    if (Math.random() < dt * 70) burst(g, p.x + (g.skill === 'angel' ? (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 0.7) : (Math.random() - 0.5) * 0.8), p.y + (g.skill === 'angel' ? 1 + Math.random() * 1.2 : 0.1), p.z - 0.3, 1, 2, g.skill === 'kami' ? 2.5 : 1.5, { show: any(GOLDEN), angel: rgb(170, 224, 255), kami: any(FLAME) }[g.skill]);
   } else g.cd = Math.max(0, g.cd - dt);
   if (p.wipe <= 0) charge(g, dt * Math.min(1.1, p.v * MPH / 100) / def.fill);
   g.slide *= Math.exp(-6 * dt);
@@ -851,7 +851,7 @@ function skills(g, dt) {
     else { o.gone = true; burst(g, o.x, hill(o.z) + 1, o.z, 7, 7, 7); if (o.type !== 'fence') burst(g, o.x, hill(o.z) + 1, o.z, 5, 7, 6, o.type === 'log' ? rgb(130, 88, 54) : rgb(48, 104, 66)); }
   }
 }
-const PARTY = [rgb(255, 80, 90), rgb(255, 190, 50), rgb(110, 230, 110), rgb(80, 190, 255), rgb(220, 120, 255)], FLAME = [rgb(255, 70, 20), rgb(255, 130, 24), rgb(255, 206, 70)];
+const GOLDEN = [rgb(255, 238, 150), rgb(255, 208, 60), rgb(250, 180, 30), rgb(255, 222, 96), rgb(236, 162, 20)], FLAME = [rgb(255, 70, 20), rgb(255, 130, 24), rgb(255, 206, 70)];
 
 function tick(g, dt) {
   const p = g.p; g.t += dt;
@@ -1910,13 +1910,14 @@ const shine = (x, y, r, g, b, a) => { // adds light to a pixel
   if (x < 0 || y < 0 || x >= fb.w || y >= fb.h) return; const k = y * fb.w + x, c = fb.px[k];
   fb.px[k] = rgb(Math.min(255, (c & 255) + r * a) | 0, Math.min(255, ((c >> 8) & 255) + g * a) | 0, Math.min(255, ((c >> 16) & 255) + b * a) | 0);
 };
+const gild = (x, y, c, a) => { if (x >= 0 && y >= 0 && x < fb.w && y < fb.h) fb.px[y * fb.w + x] = mix(fb.px[y * fb.w + x], c, a * 256 | 0); }; // paints over, so gold stays gold on snow
 /** A coloured aura, strongest in a ring around the middle so the rider stays readable and it shows up on snow. */
 function aura(x, y, rx, ry, r, g, b, a) { const c = rgb(r, g, b); for (let j = Math.max(0, y - ry | 0); j < Math.min(fb.h, y + ry); j++) for (let i = Math.max(0, x - rx | 0); i < Math.min(fb.w, x + rx); i++) { const d = 1 - Math.hypot((i - x) / rx, (j - y) / ry); if (d > 0) { const k = j * fb.w + i; fb.px[k] = mix(fb.px[k], c, Math.min(1, a * Math.min(d * 2.6, 1.25 - d * 1.05)) * 256 | 0); } } }
 function halo(x, y, rx, ry, r, g, b, a) { for (let j = Math.max(0, y - ry | 0); j < Math.min(fb.h, y + ry); j++) for (let i = Math.max(0, x - rx | 0); i < Math.min(fb.w, x + rx); i++) { const d = 1 - ((i - x) / rx) ** 2 - ((j - y) / ry) ** 2; if (d > 0) shine(i, j, r, g, b, a * d * d); } }
 /** Light from special skills, added after the scene is graded so it blazes at night. flash is off for reduced motion. */
 function skillLight(cam, g, flash) {
   const p = g.p, W = fb.w, H = fb.h, k = cam.f / (p.z - cam.z), X = cam.cx + (p.x - cam.x) * k, Y = cam.gy + (cam.y - p.y) * k, on = g.on > 0 && g.skill;
-  if (on === 'show') { const a = smooth(0, 1, g.on); aura(X, Y - 0.8 * k, 2.1 * k, 2.1 * k, 255, 196, 40, (0.36 + 0.08 * Math.sin(g.t * 9)) * a); for (let i = 0; i < 7; i++) { const q = g.t * 2.2 + i * 0.9, x = X + Math.cos(q) * 1.25 * k | 0, y = Y - (0.8 + Math.sin(q * 1.3 + i) * 0.85) * k | 0, n = 2 + (Math.sin(g.t * 14 + i * 2) > 0 ? 2 : 0); for (let d = -n; d <= n; d++) { shine(x + d, y, 255, 240, 150, a); shine(x, y + d, 255, 240, 150, a); } } }
+  if (on === 'show') { const a = smooth(0, 1, g.on); aura(X, Y - 0.8 * k, 2.1 * k, 2.1 * k, 255, 196, 40, (0.36 + 0.08 * Math.sin(g.t * 9)) * a); for (let i = 0; i < 7; i++) { const q = g.t * 2.2 + i * 0.9, x = X + Math.cos(q) * 1.25 * k | 0, y = Y - (0.8 + Math.sin(q * 1.3 + i) * 0.85) * k | 0, n = 2 + (Math.sin(g.t * 14 + i * 2) > 0 ? 2 : 0); for (let d = -n; d <= n; d++) { const c = Math.abs(d) < 2 ? rgb(255, 232, 110) : rgb(240, 170, 20); gild(x + d, y, c, a); gild(x, y + d, c, a); } } }
   if (on === 'angel') aura(X, Y - 1.2 * k, 3 * k, 2.2 * k, 90, 190, 255, 0.3 * smooth(0, 0.5, g.on));
   if (g.skill === 'kami') {
     const a = clamp((p.v * MPH - 102) / 98, 0, 1); if (on) aura(X, Y - 0.6 * k, (1.3 + a) * k, (1.3 + a) * k, 255, 76, 16, 0.26 + a * 0.12 + 0.06 * Math.sin(g.t * 31));
