@@ -179,14 +179,14 @@ const SHEET = [
 ....... ..##... ..##... ...##.. ..##... ....... ...##.. .##.... ..##...
 ..##... ..##... ....... ....... ..##... ....... ...##.. ##..... ...##..
 ..##... .##.... ..##... ...##.. ....... ....... ....... #...... ....##.`],
-['>()\'[]=_%', `
-.##.... ...##.. ..##... ..##... ..####. .####.. ....... ....... ##...#.
-..##... ..##... ...##.. ..##... ..##... ...##.. ....... ....... ##..#..
-...##.. .##.... ....##. .##.... ..##... ...##.. .#####. ....... ...#...
-....##. .##.... ....##. ....... ..##... ...##.. ....... ....... ..#....
-...##.. .##.... ....##. ....... ..##... ...##.. .#####. ....... .#.....
-..##... ..##... ...##.. ....... ..##... ...##.. ....... ....... #..##..
-.##.... ...##.. ..##... ....... ..####. .####.. ....... ####### ...##..`],
+['>()\'[]=_%"', `
+.##.... ...##.. ..##... ..##... ..####. .####.. ....... ....... ##...#. .##.##.
+..##... ..##... ...##.. ..##... ..##... ...##.. ....... ....... ##..#.. .##.##.
+...##.. .##.... ....##. .##.... ..##... ...##.. .#####. ....... ...#... .#..#..
+....##. .##.... ....##. ....... ..##... ...##.. ....... ....... ..#.... .......
+...##.. .##.... ....##. ....... ..##... ...##.. .#####. ....... .#..... .......
+..##... ..##... ...##.. ....... ..##... ...##.. ....... ....... #..##.. .......
+.##.... ...##.. ..##... ....... ..####. .####.. ....... ####### ...##.. .......`],
 ];
 const GLYPH = {};
 for (const [chars, art] of SHEET) {
@@ -1303,7 +1303,7 @@ const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', chinStrap: tru
   { name: 'DALLIN', unlocked: true, hat: 'helmet', bindings: 'step', goofy: true, voice: 0.92, skin: DALLIN, bulk: 1.05, straightSleeves: 0.09, hood: 1.2, strapUnder: true, blunt: true,
     stats: { top: 10, trick: 4, turn: 5, jump: 6 }, skill: { id: 'wave', name: 'SHOCKWAVE', text: 'BLASTS TREES, SKIERS AND MOOSE OUT OF THE WAY, AND SHOVES THE AVALANCHE BACK.' } },
   { name: 'JAMAY', unlocked: true, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 1, skin: JAMAY, size: 0.94, bulk: 0.95, shoulders: 0.88, baggy: true, straightSleeves: 0.094, ponytail: { len: 1, out: 0 }, hood: 1.22, blunt: true,
-    stats: { top: 4, trick: 6, turn: 10, jump: 5 }, skill: { id: 'blink', name: 'BLINK', text: 'TELEPORTS LEFT OR RIGHT IN A FLASH OF LIGHT, EVEN IN MID-AIR. A FULL CHARGE HOLDS 3.' } },
+    stats: { top: 4, trick: 6, turn: 10, jump: 5 }, skill: { id: 'blink', name: 'BLINK', text: '"WHERE\'D JAMAY GO?"\n- EVERYONE\nTELEPORTS LEFT OR RIGHT IN A FLASH OF LIGHT, EVEN IN MID-AIR. A FULL CHARGE HOLDS 3.' } },
   { name: 'CIARA', unlocked: true, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.93, skin: CIARA, size: 0.97, bulk: 0.96, shoulders: 0.9, straightSleeves: 0.094, ponytail: { len: 0.62, out: 0.045 }, furHood: true, hood: 1.12,
     stats: { top: 4, trick: 5, turn: 6, jump: 10 }, skill: { id: 'angel', name: 'SNOW ANGEL', text: 'GROWS WINGS OF ICE AND GLIDES OVER EVERYTHING FOR A FEW SECONDS.' } },
   { name: 'LUKE', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1, skin: LUKE, size: 0.985, bulk: 1.03, long: true, straightSleeves: 0.098, softHood: true, hood: 1.1,
@@ -2180,7 +2180,7 @@ function picker(W, y) {
   const longest = (k) => Math.max(...CHARACTERS.map((c) => textW(c.name, k))) / 2 + 24, k = longest(2) + 12 > W / 2 ? 1 : 2, off = Math.ceil(longest(k));
   return { k, off, y: W / 2 - off - 8 < 12 + textW('CREDITS') ? y - 26 : y }; // no room beside CREDITS and the gear: go above them
 }
-function wrap(s, n) { const out = ['']; for (const w of s.split(' ')) { const l = out[out.length - 1]; if (l && l.length + w.length + 1 > n) out.push(w); else out[out.length - 1] = l ? l + ' ' + w : w; } return out; }
+function wrap(s, n) { if (s.includes('\n')) return s.split('\n').flatMap((l) => wrap(l, n)); const out = ['']; for (const w of s.split(' ')) { const l = out[out.length - 1]; if (l && l.length + w.length + 1 > n) out.push(w); else out[out.length - 1] = l ? l + ' ' + w : w; } return out; }
 /** How to set off a rider's skill on this device. */
 const skillKeys = (ch) => (input.touch ? (ch.skill.id === 'blink' ? 'TAP < OR >' : 'TAP GO') : ch.skill.id === 'blink' ? `PRESS ${keyName(save.keys.dashL)} OR ${keyName(save.keys.dashR)}` : 'PRESS ' + keyName(save.keys.skill));
 /** The stat card slides in from the right: a turning model, four stats and the rider's special skill. */
