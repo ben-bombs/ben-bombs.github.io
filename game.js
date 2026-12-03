@@ -643,7 +643,7 @@ function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
     goofy: !!who.goofy, voice: who.voice || 1, oof: who.oof || 'grunt',
     r: rng(seed), tr: rng(seed ^ 0x5bd1e995), lanes: [], grow: 0, t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, peak: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, flew: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
-    gap: 34, score: 0, tricks: 0, trickPts: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
+    gap: 34, score: 0, far: 0, clean: 0, tricks: 0, trickPts: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
   };
   spawn(g);
   return g;
@@ -749,7 +749,11 @@ function trickName(flips, turns, sw, goofy = false, nollie = false) {
 }
 
 /** Points for height alone, in metres above the snow below. Higher classes pay more per metre. */
-const airClass = (h) => (h < 3.5 ? ['LITTLE AIR', 10] : h < 8 ? ['MEDIUM AIR', 25] : ['BIG AIR', 50]);
+const airClass = (h) => (h < 3.5 ? ['LITTLE AIR', 3] : h < 8 ? ['MEDIUM AIR', 5] : ['BIG AIR', 8]);
+/** What a metre is worth: 1 point, plus half a point for every 400 m since the last wipeout, up to 3. (Steps of 400 never land on a stage change.) */
+const cleanRate = (m) => 1 + Math.min(4, Math.floor(m / 400)) * 0.5;
+/** Tricks are a bonus on top of the ride: so much per flip and per half turn, however many there are, up to a limit. */
+const trickWorth = (flips, halves) => Math.min(300, (flips * 80 + halves * 20) * (flips && halves ? 1.25 : 1));
 
 const using = (g, id) => g.skill === id && g.on > 0;
 function land(g) {
@@ -764,17 +768,16 @@ function land(g) {
   p.yaw = p.yawT; input.flipTap = 0;
   const f = Math.abs(flips), sw = isSwitch(p.yaw0);
   if (p.peak >= 0.5) { // only landed jumps count, for points and for the record
-    const h = Math.round(p.peak * 10) / 10, [name, rate] = airClass(h), a = Math.max(10, Math.round(h * rate / 10) * 10) * x2;
+    const h = Math.round(p.peak * 10) / 10, [name, rate] = airClass(h), a = Math.max(5, Math.round(h * rate / 5) * 5) * x2;
     g.high = Math.max(g.high, h); g.score += a; say(g, `${name} ${h.toFixed(1)}M`, 0, a); charge(g, h < 3.5 ? 0.01 : h < 8 ? 0.05 : 0.1);
   }
-  let pts = f * f * 400 + halves * halves * 60 + halves * 60;
-  if (f && halves) pts *= 1.5;
+  let pts = trickWorth(f, halves);
   if (pts) {
-    g.combo = g.comboT > 0 ? Math.min(g.combo + 1, 8) : 1; g.comboT = 6;
-    pts = Math.round(pts * (1 + (g.combo - 1) * 0.5) / 10) * 10 * x2; g.score += pts; g.trickPts += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts);
+    g.combo = g.comboT > 0 ? Math.min(g.combo + 1, 6) : 1; g.comboT = 6;
+    pts = Math.round(pts * (1 + (g.combo - 1) * 0.1) / 5) * 5 * x2; g.score += pts; g.trickPts += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts);
     say(g, trickName(flips, turns, sw, g.goofy, p.pop > 0) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves); charge(g, f * 0.2 + halves * 0.06);
     p.v = Math.max(p.v, Math.min(g.vmax * 1.08, p.v + 3 + f * 2)); g.gap += 4 + f * 4;
-  } else if (p.airT > 1.1 && !input.touch && !p.flew) { const a = Math.round(p.airT * 10) * 10 * x2; g.score += a; g.trickPts += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); charge(g, 0.05); }
+  } else if (p.airT > 1.1 && !input.touch && !p.flew) { const a = Math.round(p.airT * 2) * 5 * x2; g.score += a; g.trickPts += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); charge(g, 0.05); }
 }
 
 function bonk(g, o, why) {
@@ -905,7 +908,7 @@ function tick(g, dt) {
     const a = p.yaw, going = turn(p, 'yaw', spin, PI, 7 * g.trick, dt); p.gSpin += p.yaw - a;
     if (going) p.v = Math.max(vmin, p.v - 1.5 * dt);
     if (!going && p.gSpin) { // a half turn on snow is a revert; a full turn or more is a flatspin
-      const n = Math.abs(Math.round(p.gSpin / PI)), pts = n > 1 ? n * 25 : 10; p.gSpin = 0;
+      const n = Math.abs(Math.round(p.gSpin / PI)), pts = Math.min(50, n * 5); p.gSpin = 0;
       if (n) { g.score += pts; g.trickPts += pts; say(g, n > 1 ? 'FLATSPIN ' + n * 180 : 'REVERT', 0, pts); }
     }
   }
@@ -928,8 +931,8 @@ function tick(g, dt) {
       if (hit && o.type === 'skier') { bonk(g, o, 'skier'); o.v = Math.min(o.v, 6); fx('oof', 1, 0.28); }
       if (hit && o.type === 'moose') fx('bellow', 1);
     }
-    else if (dx < 0 && o.type !== 'tree') { const s = { log: 80, skier: 400, moose: 600, fence: 150 }[o.type]; g.score += s; say(g, { log: 'LOG HOP', skier: 'SKIER HOP', moose: 'MOOSE HOP', fence: 'FENCE HOP' }[o.type], 0, s); fx('close'); }
-    else if (dx >= 0 && dx < 0.85 && p.wipe <= 0 && p.safe <= 0 && (o.type !== 'fence') && over < o.h) { g.score += 50; say(g, 'CLOSE CALL', 0, 50); fx('close'); }
+    else if (dx < 0 && o.type !== 'tree') { const s = { log: 20, skier: 60, moose: 80, fence: 30 }[o.type]; g.score += s; say(g, { log: 'LOG HOP', skier: 'SKIER HOP', moose: 'MOOSE HOP', fence: 'FENCE HOP' }[o.type], 0, s); fx('close'); }
+    else if (dx >= 0 && dx < 0.85 && p.wipe <= 0 && p.safe <= 0 && (o.type !== 'fence') && over < o.h) { g.score += 10; say(g, 'CLOSE CALL', 0, 10); fx('close'); }
   }
   g.objs = g.objs.filter((o) => !o.gone && o.z > p.z - 14);
   for (const q of g.parts) { q.t += dt; q.vy -= 7 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; }
@@ -939,11 +942,13 @@ function tick(g, dt) {
   const av = lerp(18, 22.5, smooth(0, 900, d)) + 11 * smooth(900, 9000, d);
   g.gap = Math.min(120, g.gap - (av - p.v) * dt);
   if (g.gap <= 0) { g.gap = 0; g.dead = true; }
+  const step = Math.max(0, p.z - g.far); g.far += step;
+  if (p.wipe > 0) g.clean = 0; else { const was = cleanRate(g.clean); g.clean += step; g.score += step * (was - 1); const now = cleanRate(g.clean); if (now > was) { say(g, `${Math.floor(g.clean)}M CLEAN! METRES X${now}`, 0); fx('trick', 1); } }
   g.dist = Math.floor(d);
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, SKILLS, canUse, LIMIT, ALL_LINES, newRun, treeRate, say, burst, trickName, airClass, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, SKILLS, canUse, LIMIT, ALL_LINES, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, tick, total };
 })();
 const m19 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth } = m10;
@@ -2018,7 +2023,7 @@ const { sha256, stretch } = m13;
 const { cloud, ask, refresh } = m14;
 const { input, bindInput, clearInput, holdTee, keyName } = m15;
 const { unlock, play, fx, volumes, ambience, suspend } = m16;
-const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, SKILLS, canUse } = m17;
+const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, cleanRate, trickWorth, SKILLS, canUse } = m17;
 const { buildSprites } = m18;
 const { CHARACTERS, setTexture } = m19;
 const { head, HEAD } = m20;
@@ -2250,7 +2255,7 @@ function skillUI(g, W, H) {
 }
 function hud() {
   const g = S.g, W = fb.w, H = fb.h, a = smooth(2.2, 2.8, S.mode === 'intro' ? S.mt : 9); if (!a) return;
-  text('SCORE', 8, 8, DIM); text(num(total(g)), 8, 19, WHITE, { k: 2 }); text(num(g.dist || 0) + 'M', 8, 40, GOLD);
+  text('SCORE', 8, 8, DIM); text(num(total(g)), 8, 19, WHITE, { k: 2 }); const far = num(g.dist || 0) + 'M', rate = cleanRate(g.clean); text(far, 8, 40, GOLD); if (rate > 1) text('X' + rate, 14 + textW(far), 40, WHITE);
   const left = MAX_WIPES - g.wipes, who = CHARACTERS[S.char].name;
   for (let i = 0; i < MAX_WIPES; i++) { // one head per wipeout left; the newest loss cracks and greys while the rider tumbles
     head(who, 8 + i * (HEAD + 4), 55, i < left ? -1 : i === left && g.p.wipe > 0 ? 1.5 - g.p.wipe : 9, left === 1 && i === 0 && Math.floor(g.t * 5) % 2 === 0);
@@ -2378,7 +2383,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus(); refresh();
-  if (DEBUG) window.bb = { showroom, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, beats, SKILLS, sha256, stretch, fx, hold: false };
+  if (DEBUG) window.bb = { showroom, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, beats, SKILLS, sha256, stretch, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase });
