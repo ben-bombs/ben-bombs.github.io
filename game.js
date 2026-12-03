@@ -3359,11 +3359,11 @@ bindInput(cv, {
 document.addEventListener('visibilitychange', () => suspend(document.hidden));
 addEventListener('resize', resize);
 
-/** The name in the browser tab: a gap slides through the letters to the right, slides back, then rests. Browsers squeeze ordinary double spaces, so the gap is a no-break space. */
-const NAME = 'BEN BOMBS', GAPS = [1, 2, 3, 5, 6, 7, 8], SWEEP = [...GAPS, ...GAPS.slice(0, -1).reverse()], REST = 8;
-function tabName(n) { const at = SWEEP[n % (SWEEP.length + REST)]; return at ? NAME.slice(0, at) + '\u00a0' + NAME.slice(at) : NAME; }
+/** The name in the browser tab, in a different typeface each time. A tab only holds plain text, but Unicode has whole alphabets drawn in other styles: these are where each one's A is. */
+const FACE = [0, 0x1d5d4, 0x1d4d0, 0x1d670, 0x1d56c, 0x1d63c, 0x1d538, 0x1d400]; // plain, heavy, script, typewriter, blackletter, slanted, outlined, serif
+function tabName(n) { const a = FACE[n % FACE.length]; return [...'BEN BOMBS'].map((c) => (!a || c === ' ' ? c : a === 0x1d538 && c === 'N' ? '\u2115' : String.fromCodePoint(a + c.charCodeAt(0) - 65))).join(''); } // the outlined N lives elsewhere
 let tabStep = 0;
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { const t = tabName(tabStep++); if (document.title !== t) document.title = t; }, 400);
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { document.title = tabName(++tabStep); }, 1500);
 
 let last = 0, acc = 0, slow = 0, work = 0; // slow: recent time between frames, work: time spent drawing, in ms
 function loop(now) {
