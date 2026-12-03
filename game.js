@@ -382,11 +382,12 @@ function bindInput(el, h) {
     input.steer = (e.clientX - f.x) / BAR; input.throttle = (f.y - e.clientY) / BAR;
   });
   const up = (e) => {
-    h.any(); // iOS only unlocks audio when the finger lifts
+    h.release(); h.any(); // iOS only unlocks audio when the finger lifts
     const f = fingers.get(e.pointerId); if (!f) return; fingers.delete(e.pointerId);
     if (e.type === 'pointerup' && f.moved < 12 && performance.now() - f.t < 260) input.jump = 0.13;
     if (!fingers.size) input.steer = input.throttle = 0;
   };
+  el.addEventListener('wheel', (e) => { e.preventDefault(); h.wheel(e.deltaY * (e.deltaMode ? 16 : 1)); }, { passive: false });
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 }
 const keyName = (c) => ({ Space: 'SPACE', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', ArrowUp: 'UP', ArrowDown: 'DOWN', ShiftLeft: 'L SHIFT', ShiftRight: 'R SHIFT', Comma: ',', Period: '.', Slash: '/', Quote: "'", Minus: '-', Equal: '=' }[c] || c.replace(/^Key|^Digit/, '').replace(/([a-z])([A-Z])/g, '$1 $2')).toUpperCase().slice(0, 12);
@@ -1984,10 +1985,10 @@ function resize() {
   setSize(W, H); cv.width = W; cv.height = H; cv.style.width = W * scale / dpr + 'px'; cv.style.height = H * scale / dpr + 'px';
   img = new ImageData(new Uint8ClampedArray(fb.px.buffer), W, H);
 }
-const S = { mode: 'title', menu: null, t: 0, mt: 0, g: newRun(1), char: 0, bind: null, deny: 0, hot: null, name: '', rank: -1, entering: false, record: false, sel: 0, card: false, cardT: 0, pw: '', caps: true, wrong: 0, sure: '', sureT: 0, news: [] };
+const S = { mode: 'title', menu: null, t: 0, mt: 0, g: newRun(1), char: 0, bind: null, deny: 0, hot: null, name: '', rank: -1, entering: false, record: false, sel: 0, card: false, cardT: 0, pw: '', caps: true, wrong: 0, sure: '', sureT: 0, news: [], scroll: 0, wheel: 0, list: null, drag: null };
 let btns = [];
-const go = (mode) => { S.mode = mode; S.mt = 0; S.menu = null; S.sel = 0; };
-const openMenu = (m) => { S.menu = m; S.bind = null; S.sel = 0; fx('blip'); };
+const go = (mode) => { S.mode = mode; S.scroll = 0; S.mt = 0; S.menu = null; S.sel = 0; };
+const openMenu = (m) => { S.menu = m; S.scroll = 0; S.bind = null; S.sel = 0; fx('blip'); };
 const closeMenu = { scores: 'options', lock: 'scores', edit: 'scores' };
 function askPassword() { S.pw = ''; S.caps = true; openMenu('lock'); }
 function tryPassword() {
@@ -2014,7 +2015,7 @@ function finish() {
   save.runs++; save.meters += g.dist; S.record = sc > save.best; S.news = beats(marks(g)); save.best = Math.max(save.best, sc); persist();
   S.name = save.name; S.rank = -1; S.entering = qualifies(sc, marks(g)); go('over'); if (S.record) fx('record');
 }
-function submit() { const n = cleanName(S.name).trim(); if (!n) { fx('deny'); return; } save.name = n; S.rank = addScore(n, total(S.g), marks(S.g)); S.entering = false; S.mt = 0; S.sel = 0; fx('trick', 3); }
+function submit() { const n = cleanName(S.name).trim(); if (!n) { fx('deny'); return; } save.name = n; S.rank = addScore(n, total(S.g), marks(S.g)); scrollTo(S.rank - ROWS + 1); S.entering = false; S.mt = 0; S.sel = 0; fx('trick', 3); }
 function type(ch) { if (ch === 'DEL') S.name = S.name.slice(0, -1); else if (ch === 'OK') return submit(); else if (S.name.length < 10) S.name = cleanName(S.name + ch); fx('key'); }
 function btn(label, x, y, fn, { k = 1, align = 0.5, c = WHITE, pad = 6, w = 0, box = false, nav = true } = {}) {
   const tw = Math.max(w, textW(label, k)), x0 = Math.round(x - tw * align), b = { x: x0 - pad, y: y - pad, w: tw + pad * 2, h: 7 * k + pad * 2, fn, nav };
@@ -2093,18 +2094,23 @@ function slider(b, y, label, key) {
   btn('>', x + 124, y, () => { save[key] = Math.min(10, save[key] + 1); volumes(); persist(); fx('blip'); }, { pad: 5 });
 }
 const tall = (m) => m.toFixed(1) + 'M';
+const ROWS = 8; // players in view at once; the rest scroll
+const scrollTo = (n) => { S.scroll = clamp(Math.round(n), 0, Math.max(0, save.scores.length - ROWS)); };
 function scoreRows(x, w, y, dy) {
-  const cA = x + w - 10, cD = cA - (w < 320 ? 46 : 56), cS = cD - (w < 320 ? 62 : 74), cN = x + (w < 320 ? 24 : 32), top = (k) => Math.max(1e-9, ...save.scores.map((s) => s[k] || 0));
+  const cA = x + w - (save.scores.length > ROWS ? 12 : 10), cD = cA - (w < 320 ? 46 : 56), cS = cD - (w < 320 ? 62 : 74), cN = x + (w < 320 ? 24 : 32), top = (k) => Math.max(1e-9, ...save.scores.map((s) => s[k] || 0));
   if (!save.scores.length) text('NO RUNS YET. GO BOMB IT!', x + w / 2, y + dy * 3, DIM, { align: 0.5 });
   text('NAME', cN, y, DIM); text('SCORE', cS, y, DIM, { align: 1 }); text('DIST', cD, y, DIM, { align: 1 }); text('AIR', cA, y, DIM, { align: 1 });
   rect(x + 10, y + 11, w - 20, 1, rgb(84, 116, 176)); y += 17;
+  scrollTo(S.scroll); const more = save.scores.length - ROWS; S.list = more > 0 ? { x, y: y - 4, w, h: ROWS * dy, dy } : null;
+  if (more > 0) { const h = ROWS * dy - 6, k = Math.round(h * ROWS / save.scores.length); rect(x + w - 6, y - 1, 3, h, rgb(36, 56, 100)); rect(x + w - 6, y - 1 + Math.round((h - k) * S.scroll / more), 3, k, rgb(150, 196, 255)); }
   save.scores.forEach((s, i) => {
-    const c = i === S.rank ? GOLD : i ? WHITE : [rgb(255, 244, 190), rgb(250, 196, 90)], Y = y + i * dy;
+    if (i < S.scroll || i >= S.scroll + ROWS) return;
+    const c = i === S.rank ? GOLD : i ? WHITE : [rgb(255, 244, 190), rgb(250, 196, 90)], Y = y + (i - S.scroll) * dy;
     text(i + 1, cN - 8, Y, DIM, { align: 1 }); text(s.name, cN, Y, c); text(num(s.score), cS, Y, c, { align: 1 }); text(num(s.dist) + 'M', cD, Y, s.dist === top('dist') ? GOLD : DIM, { align: 1 });
     text(s.air ? tall(s.air) : '-', cA, Y, s.air === top('air') ? GOLD : DIM, { align: 1 });
   });
   [['tricks', 'BEST TRICKS', num], ['dist', 'LONGEST DISTANCE', (v) => num(v) + 'M'], ['air', 'HIGHEST JUMP', tall]].forEach(([k, label, f], i) => {
-    const r = save.rec[k]; text(`${label}: ${r.v ? r.name + ' ' + f(r.v) : '-'}`, x + w / 2, y + dy * 10 + 2 + i * 12, r.v ? GOLD : DIM, { align: 0.5 });
+    const r = save.rec[k]; text(`${label}: ${r.v ? r.name + ' ' + f(r.v) : '-'}`, x + w / 2, y + dy * ROWS + 6 + i * 12, r.v ? GOLD : DIM, { align: 0.5 });
   });
 }
 function menuUI() {
@@ -2219,7 +2225,7 @@ function update(dt) {
 }
 
 function draw() {
-  const g = S.g, W = fb.w, H = fb.h, t = S.mt; btns = [];
+  const g = S.g, W = fb.w, H = fb.h, t = S.mt; btns = []; S.list = null;
   const blend = S.mode === 'title' ? 0 : S.mode === 'intro' ? smooth(0.35, 2.1, t) : 1, pose = S.mode === 'title' ? 0 : S.mode === 'intro' ? smooth(0.75, 1.6, t) : 1;
   const cam = makeCam(blend, g);
   if (S.cardT) cam.x = lerp(cam.x, g.p.x + W * 0.49 * cam.back / cam.f, smooth(0, 1, S.cardT) * (1 - blend)); // stat card: look right until only the rider's right half is in frame
@@ -2234,7 +2240,7 @@ function draw() {
   avalanche(av, S.t); grade(); if (S.mode === 'run') skillLight(cam, g, save.shake && !S.menu);
   if (S.mode !== 'over') { speech(); snowfall(S.t, S.mode === 'run' ? g.p.v : 2); }
   if (S.mode === 'title' && !S.menu) titleUI(); if (S.mode === 'intro') introUI(); if (S.mode === 'run') hud(); if (S.mode === 'over') overUI();
-  if (S.menu) { btns = []; menuUI(); }
+  if (S.menu) { btns = []; S.list = null; menuUI(); }
   cx.putImageData(img, 0, 0);
   cv.style.cursor = S.hot && btns.some((b) => hit(b, S.hot)) ? 'pointer' : 'default';
 }
@@ -2243,8 +2249,10 @@ const toFb = (x, y) => [x * dpr / scale, y * dpr / scale];
 
 bindInput(cv, {
   playing, any: () => { unlock(); openLink(); if (S.mode === 'title') play('title'); }, blur: () => pause(true), repeat: () => (S.entering && S.mode === 'over') || S.menu === 'lock',
-  tap(x, y) { S.kb = false; const q = toFb(x, y); S.hot = input.touch ? null : q; const b = btns.findLast((v) => hit(v, q)); if (b) { b.fn(); return true; } return !playing(); },
-  move(x, y) { S.kb = false; S.hot = input.touch ? null : toFb(x, y); },
+  tap(x, y) { S.kb = false; const q = toFb(x, y); S.hot = input.touch ? null : q; const b = btns.findLast((v) => hit(v, q)); if (b) { b.fn(); return true; } if (S.list && hit(S.list, q)) S.drag = { y: q[1], from: S.scroll }; return !playing(); },
+  release() { S.drag = null; },
+  wheel(d) { if (!S.list) return; S.wheel += d / 40; const n = Math.trunc(S.wheel); S.wheel -= n; if (n) scrollTo(S.scroll + n); },
+  move(x, y) { S.kb = false; if (S.drag && S.list) scrollTo(S.drag.from + (S.drag.y - toFb(x, y)[1]) / S.list.dy); S.hot = input.touch ? null : toFb(x, y); },
   key(e) {
     const c = e.code; input.touch = false;
     if (S.bind) { if (c !== 'Escape') { const o = Object.keys(save.keys).find((k) => save.keys[k] === c); if (o) save.keys[o] = save.keys[S.bind]; save.keys[S.bind] = c; persist(); } S.bind = null; fx('blip'); return true; }
@@ -2254,6 +2262,7 @@ bindInput(cv, {
       if (S.mode === 'over' && !S.menu && S.mt < 0.4) return true;
       const n = btns.filter((b) => b.nav); S.hot = null;
       if (c === 'Escape' || (c === 'KeyP' && S.menu === 'pause')) { if (S.menu === 'pause') pause(false); else if (S.menu) openMenu(closeMenu[S.menu] ? closeMenu[S.menu] : S.mode === 'title' ? null : 'pause'); else toTitle(); return true; }
+      if (S.list && ['ArrowUp', 'ArrowDown', 'KeyW', 'KeyS'].includes(c)) { scrollTo(S.scroll + (c === 'ArrowUp' || c === 'KeyW' ? -1 : 1)); fx('blip'); return true; }
       if (['ArrowDown', 'ArrowRight', 'Tab', 'KeyS', 'KeyD'].includes(c)) { S.sel = S.kb ? (S.sel + 1) % n.length : 0; S.kb = true; fx('blip'); return true; }
       if (['ArrowUp', 'ArrowLeft', 'KeyW', 'KeyA'].includes(c)) { S.sel = S.kb ? (S.sel + n.length - 1) % n.length : 0; S.kb = true; fx('blip'); return true; }
       if (c === 'Enter' || c === 'Space') { n[S.kb ? S.sel : 0]?.fn(); openLink(); return true; }
