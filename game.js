@@ -220,6 +220,29 @@ function text(s, x, y, c = WHITE, { k = 1, align = 0, out = INK } = {}) {
   }
   raw(s, x, y, k, a, b);
 }
+const TINY = Object.fromEntries(Object.entries({
+  'A': '.##. #..# #### #..# #..#', 'B': '###. #..# ###. #..# ###.', 'C': '.### #... #... #... .###', 'D': '###. #..# #..# #..# ###.', 'E': '#### #... ###. #... ####', 'F': '#### #... ###. #... #...',
+  'G': '.### #... #.## #..# .###', 'H': '#..# #..# #### #..# #..#', 'I': '### .#. .#. .#. ###', 'J': '..## ...# ...# #..# .##.', 'K': '#..# #.#. ##.. #.#. #..#', 'L': '#... #... #... #... ####',
+  'M': '#...# ##.## #.#.# #...# #...#', 'N': '#..# ##.# #.## #..# #..#', 'O': '.##. #..# #..# #..# .##.', 'P': '###. #..# ###. #... #...', 'Q': '.##. #..# #..# #.## .###', 'R': '###. #..# ###. #.#. #..#',
+  'S': '.### #... .##. ...# ###.', 'T': '### .#. .#. .#. .#.', 'U': '#..# #..# #..# #..# .##.', 'V': '#.# #.# #.# #.# .#.', 'W': '#...# #...# #.#.# ##.## #...#', 'X': '#.# #.# .#. #.# #.#',
+  'Y': '#.# #.# .#. .#. .#.', 'Z': '#### ..#. .#.. #... ####', '0': '.##. #..# #..# #..# .##.', '1': '.#. ##. .#. .#. ###', '2': '###. ...# .##. #... ####', '3': '###. ...# .##. ...# ###.',
+  '4': '#..# #..# #### ...# ...#', '5': '#### #... ###. ...# ###.', '6': '.##. #... ###. #..# .##.', '7': '#### ...# ..#. .#.. .#..', '8': '.##. #..# .##. #..# .##.', '9': '.##. #..# .### ...# .##.',
+  '.': '. . . . #', '!': '# # # . #', '?': '##. ..# .#. ... .#.', "'": '# # . . .', '-': '.. .. ## .. ..', ':': '. # . # .',
+  '+': '... .#. ### .#. ...', ',': '.. .. .. .# #.', '"': '#.# #.# ... ... ...', '/': '..# ..# .#. #.. #..', '%': '#.# ..# .#. #.. #.#', '(': '.# #. #. #. .#',
+  ')': '#. .# .# .# #.',
+}).map(([c, g]) => [c, g.split(' ')]));
+const tinyW = (s) => [...s].reduce((n, c) => n + (TINY[c]?.[0].length ?? 2) + 1, -1);
+function tiny(s, x, y, [c] = WHITE) { // centred on x
+  x = Math.round(x - tinyW(s) / 2); y = Math.round(y);
+  for (const pass of [0, 1]) { let X = x; for (const ch of s) { const g = TINY[ch]; if (g) g.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === '#') { if (pass) rect(X + i, y + j, 1, 1, c); else rect(X + i - 1, y + j - 1, 3, 3, INK); } }); X += (g?.[0].length ?? 2) + 1; } }
+}
+/** Sporty lettering that leans forward and climbs to the right, ending at x. kx and ky stretch it; rise is how steeply it climbs. */
+function jaunty(s, x, y, c = WHITE, { kx = 1, ky = 1, rise = 0.1 } = {}) {
+  s = String(s).toUpperCase(); const h = 7 * ky, w = s.length * 8 * kx, x0 = Math.round(x - w - h * 0.28), [a, b] = c, cells = [];
+  for (let n = 0; n < s.length; n++) { const g = GLYPH[s[n]]; if (g) for (let i = 0; i < 7; i++) { const X = (n * 8 + i) * kx, up = Math.round((kx > 1 ? X : n * 8) * rise - w * rise); for (let j = 0; j < h; j++) if (g[(j / ky) | 0][i] === '#') cells.push([x0 + X + Math.round((h - j) * 0.28), Math.round(y) + j - up, j]); } }
+  for (const [X, Y] of cells) rect(X - 1, Y - 1, kx + 2, 3 + (ky > 1 ? 1 : 0), INK);
+  for (const [X, Y, j] of cells) rect(X, Y, kx, 1, mix(a, b, j * 256 / h | 0));
+}
 
 /** Chunky bevelled logo with snow settled on the top edges. */
 function logo(lines, cx, y, k) {
@@ -249,7 +272,7 @@ function logo(lines, cx, y, k) {
   });
 }
 
-return { GLYPH, textW, INK, WHITE, GOLD, RED, DIM, text, logo };
+return { GLYPH, textW, INK, WHITE, GOLD, RED, DIM, text, TINY, tinyW, tiny, jaunty, logo };
 })();
 const m12 = (() => {
 
@@ -1653,7 +1676,7 @@ const { fb, rgb, mix, clamp, lerp, smooth, noiseTex, sprite, soft, rng } = m10;
 const { MPH, hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m17;
 const { SPR } = m18;
 const { begin, rider, flush, STAND, POWER, TPOSE, ridePose, lerpPose, goofy, style, wings, CHARACTERS } = m19;
-const { text, textW, WHITE, GOLD, RED } = m11;
+const { text, tiny, tinyW, WHITE, GOLD, RED } = m11;
 
 const VIEW = 205, NS = 170;
 const LOOKS = [
@@ -1665,13 +1688,13 @@ const LOOKS = [
 const BLIZZARD = { ...LOOKS[3], top: [20, 26, 54], low: [84, 100, 142], fog: [132, 148, 184], stars: 0, view: 0.36, veil: 0.96, storm: 1, grade: [0.44, 0.5, 0.68] };
 const blend = (a, b, t) => { const o = {}; for (const k in b) o[k] = Array.isArray(b[k]) ? b[k].map((v, i) => lerp(a[k][i], v, t)) : lerp(a[k], b[k], t); return o; };
 const look = (n) => (n <= 4 ? LOOKS[n - 1] : blend(LOOKS[3], BLIZZARD, Math.min(1, (n - 3) / 4)));
-let lastT = 0, fall = 0, gale = 0, blow = 0, scud = 0; // how far the weather has moved, summed so a change of speed never makes it jump
+let lastT = 0, fall = 0, gale = 0, blow = 0, scud = 0, sweep = 0; // how far the weather has moved, summed so a change of speed never makes it jump
 let FOG = rgb(214, 228, 246), L = LOOKS[0], lightKey = '';
 const col = (a) => rgb(a[0] | 0, a[1] | 0, a[2] | 0);
 /** Blend the sky and light for distance z, easing in over the first stretch of each stage. */
 function setLight(z, now, v) {
   const dt = clamp(now - lastT, 0, 0.1); lastT = now;
-  fall += dt * (0.05 + v * 0.012); gale += dt * (0.22 + L.storm * 0.2); blow += dt * (L.snow * 0.09 + L.storm * 0.5); scud += dt * (1 + L.storm * 3);
+  fall += dt * (0.05 + v * 0.012); gale += dt * (0.22 + L.storm * 0.2); blow += dt * (L.snow * 0.09 + L.storm * 0.5); scud += dt * (1 + L.storm * 3); sweep += dt * (L.snow * 3 + L.storm * 13) * (1 + 0.25 * Math.sin(now * 0.9));
   const n = stageOf(z), t = n === 1 ? 1 : Math.round(smooth(0, 220, z % STAGE) * 32) / 32, key = n + ':' + t;
   if (key === lightKey) return; lightKey = key;
   L = n === 1 ? LOOKS[0] : blend(look(n - 1), look(n), t);
@@ -1680,10 +1703,11 @@ function setLight(z, now, v) {
 }
 const LUT = new Uint8Array(768), GLOW = 0xfe; // pixels with this alpha give off light, so grading leaves them alone
 const glow = (c) => ((c & 0xffffff) | (GLOW << 24)) >>> 0;
-function grade() {
+function grade(cam) {
   if (L.grade[0] + L.grade[1] + L.grade[2] > 2.999) return;
-  const px = fb.px;
+  const px = fb.px, windy = cam && L.snow > 0 && bare.px.length === px.length; if (windy) drift(cam);
   for (let i = 0; i < px.length; i++) { const c = px[i]; px[i] = c >>> 24 === GLOW ? (c | 0xff000000) >>> 0 : 0xff000000 | (LUT[512 + ((c >> 16) & 255)] << 16) | (LUT[256 + ((c >> 8) & 255)] << 8) | LUT[c & 255]; }
+  if (windy) paintDrift();
 }
 const SNOW = noiseTex(256, 3, [8, 16, 32, 64, 128]), PEAK = noiseTex(512, 11, [4, 8, 16, 32, 64, 128]);
 const fogAt = (dz) => smooth(45 * L.view, (VIEW - 12) * L.view, dz) * 256 | 0;
@@ -1809,6 +1833,8 @@ function ground(cam, g) {
     }
   }
 }
+/** Remembers the bare slope for the drifting snow. */
+function keepGround() { if (L.snow <= 0) return; if (bare.px.length !== fb.px.length) bare.px = new Uint32Array(fb.px.length); bare.px.set(fb.px); }
 const clipAt = (dz) => { let a = 0, b = NS - 1; while (a < b) { const m = (a + b + 1) >> 1; if (stepZ[m] <= dz) a = m; else b = m - 1; } return Math.ceil(stepClip[a]) + 1; };
 
 function quad(pts, f, fog, clipY) { // convex polygon with a per-pixel shader f(across, along)
@@ -1847,7 +1873,7 @@ function kicker(cam, o, clipY) {
 }
 
 function scene(cam, g, o) {
-  const p = g.p, list = [], talk = [];
+  const p = g.p, list = [], talk = []; torn = [];
   for (const q of g.objs) { const dz = q.z - cam.z; if (dz > 0.7 && dz < VIEW) list.push([q.type === 'jump' ? q.z + (p.z > q.z ? Math.min(q.l, p.z - q.z + 0.1) : 0) : q.z, q]); }
   for (const q of g.parts) if (q.z - cam.z > 0.6) list.push([q.z, q]);
   list.push([p.z, null]); list.sort((a, b) => b[0] - a[0]);
@@ -1863,35 +1889,36 @@ function scene(cam, g, o) {
     const op = { fog, fogc: FOG, clipY };
     if (q.type === 'tree') {
       const s = SPR.trees[q.k], sc = q.s * k / s.h;
-      if (dz < 110) soft(x + q.s * 0.14 * k, y, q.s * 0.3 * k, q.s * 0.055 * k, shade, 130 * (1 - fog / 256), clipY);
+      if (dz < 110) shadow(x + q.s * 0.14 * k, y, q.s * 0.3 * k, q.s * 0.055 * k, shade, 130 * (1 - fog / 256), clipY);
       sprite(s, x, y + sc * 2, sc, sc, { ...op, flip: q.flip, ghost: q.z < p.z + 0.2 && Math.abs(q.x - p.x) < q.s * 0.28 + 1 });
-    } else if (q.type === 'log') { soft(x + 0.1 * k, y, 2.6 * k, 0.3 * k, shade, 130, clipY); const sc = k / 50; sprite(SPR.log, x, y + 2 * sc, sc, sc, op); }
-    else if (q.type === 'fence') { const s = SPR.fence; soft(x, y, q.r * k, 0.18 * k, shade, 90, clipY); sprite(s, x, y, q.w * k / s.w, 1.3 * k / s.h, op); }
-    else if (q.type === 'moose') { const sc = k / 80; soft(x, y, 1.2 * k, 0.28 * k, shade, 150, clipY); sprite(SPR.moose[Math.floor(q.ph) & 3], x, y, sc, sc, { ...op, flip: q.v < 0 }); }
+      if (L.storm > 0.2 && dz > 9 && dz < 42) torn.push([x, y, q.s * k, k, Math.abs(q.z * 0.37 + q.x) % 1, clipY, fog]);
+    } else if (q.type === 'log') { shadow(x + 0.1 * k, y, 2.6 * k, 0.3 * k, shade, 130, clipY); const sc = k / 50; sprite(SPR.log, x, y + 2 * sc, sc, sc, op); }
+    else if (q.type === 'fence') { const s = SPR.fence; shadow(x, y, q.r * k, 0.18 * k, shade, 90, clipY); sprite(s, x, y, q.w * k / s.w, 1.3 * k / s.h, op); }
+    else if (q.type === 'moose') { const sc = k / 80; shadow(x, y, 1.2 * k, 0.28 * k, shade, 150, clipY); sprite(SPR.moose[Math.floor(q.ph) & 3], x, y, sc, sc, { ...op, flip: q.v < 0 }); }
     else if (q.type === 'skier') {
       const near = q.z - p.z < 16 && q.z > p.z - 3, down = q.down !== undefined, fr = down ? 3 : q.back ? 4 : near || q.aim ? 2 : Math.cos(q.ph) > 0 ? 1 : 0, sc = k / 80;
-      soft(x, y, (down ? 1.1 : 0.7) * k, 0.22 * k, shade, 140, clipY); sprite(SPR.skiers[q.kit][fr], x, y - (down ? Math.abs(Math.sin(q.down * 9)) * Math.max(0, 0.5 - q.down) * k : 0), sc, sc, { ...op, flip: (q.vx ?? Math.cos(q.ph)) <= 0 });
+      shadow(x, y, (down ? 1.1 : 0.7) * k, 0.22 * k, shade, 140, clipY); sprite(SPR.skiers[q.kit][fr], x, y - (down ? Math.abs(Math.sin(q.down * 9)) * Math.max(0, 0.5 - q.down) * k : 0), sc, sc, { ...op, flip: (q.vx ?? Math.cos(q.ph)) <= 0 });
       if (q.say && q.z - p.z < (down ? 42 : 34) && q.z > p.z + 2) talk.push([q.say, x, y - (down ? 1.3 : 2.1) * k - 8, down ? GOLD : WHITE]);
     }
   }
   lines = talk;
 }
-let lines = [];
+let lines = [], torn = []; // what skiers are saying, and trees with snow blowing off them
 /** Drawn after the light is applied, so it stays readable at night. */
 function speech() {
   const talk = lines;
   const used = [];
   for (const [say, x, y0, c] of talk.reverse().slice(0, 3)) {
-    const hw = textW(say) / 2 + 3, X = clamp(x, hw, Math.max(hw, fb.w - hw)); let y = y0;
-    for (let i = 0; i < 4; i++) for (const u of used) if (Math.abs(u[0] - X) < u[2] + hw && Math.abs(u[1] - y) < 12) y = u[1] - 12;
-    used.push([X, y, hw]); text(say, X, y, c, { align: 0.5 });
+    const hw = tinyW(say) / 2 + 3, X = clamp(x, hw, Math.max(hw, fb.w - hw)); let y = y0;
+    for (let i = 0; i < 4; i++) for (const u of used) if (Math.abs(u[0] - X) < u[2] + hw && Math.abs(u[1] - y) < 9) y = u[1] - 9;
+    used.push([X, y, hw]); tiny(say, X, y + 2, c);
   }
 }
 
 function player(cam, g, o) {
   const p = g.p, k = cam.f / (p.z - cam.z), X = cam.cx + (p.x - cam.x) * k, gy = cam.gy + (cam.y - hill(p.z)) * k, up = p.y - hill(p.z);
   const ch = CHARACTERS[o.char], bl = o.pose, s = 1.08 * (ch.size || 1);
-  if (bl > 0.3) soft(X + up * 4, gy, 0.75 * k / (1 + up * 0.12), 0.24 * k / (1 + up * 0.12), rgb(60, 92, 160), 165 / (1 + up * 0.15));
+  if (bl > 0.3) shadow(X + up * 4, gy, 0.75 * k / (1 + up * 0.12), 0.24 * k / (1 + up * 0.12), rgb(60, 92, 160), 165 / (1 + up * 0.15));
   const rp = g.ramp, pitch = bl * (Math.atan(hill(p.z - 0.5) - hill(p.z + 0.5)) - (rp ? Math.atan(rp.h / rp.l * 1.35 * ((p.z - rp.z) / rp.l) ** 0.35) : 0)); // board follows the snow
   const popT = p.air ? clamp(p.airT / 0.42, 0, 1) : 1, pop = p.pop * 0.5 * Math.sin(popT * Math.PI); // nose dips for a nollie, lifts for an ollie
   let tr, pose;
@@ -2016,9 +2043,56 @@ function snowfall(t, v) {
     const x = (((a - 0.5) * spread + 0.5 + Math.sin(t * d + a * 9) * 0.01 + blow * d) % 1 + 1) % 1 * W, y = q * H, len = 1 + v * 0.09 * d + L.storm * 3 * d, big = storm && d > 0.8 ? 2 : 1;
     for (let i = 0; i < len; i++) for (let w = 0; w < big; w++) dab(Math.round(x + slant * i * 0.8) + w, Math.round(y + i), white, 90 + d * 120 | 0);
   }
-  for (let f = 0; f < L.storm * 18; f++) { // ribbons of snow tearing across the slope, left to right
-    const [a, b, d] = FL[f], len = (50 + d * 90) * Math.min(1, W / 500), x0 = ((a + blow * (1.4 + d)) % 1) * (W + len) - len, y0 = H * (0.36 + b * 0.62);
-    for (let i = 0; i < len; i++) { const e = Math.sin((i / len) * Math.PI); dab(Math.round(x0 + i), Math.round(y0 + Math.sin(i * 0.05 + a * 20 + t * 2) * 4), white, e * (50 + d * 70) | 0); }
+  for (let f = 0; f < L.storm * 26; f++) { // flakes whipping right past the camera, big and out of focus
+    const [a, b, d] = FL[f + 300], q = (a + blow * (2.6 + d * 2)) % 1, x = q * (W + 90) - 45, y = ((b + q * (0.25 + d * 0.3)) % 1) * H, r = 1 + d * 1.6, n = 10 + d * 16;
+    for (let i = 0; i < n; i++) { const e = i / n; for (let k = -r | 0; k <= r; k++) dab(Math.round(x + i), Math.round(y + i * 0.34 + k), white, (1 - Math.abs(k) / (r + 1)) * e * 120 | 0); }
+  }
+}
+/** Streamers: noise folded into ridges and stretched along the wind. Tiles every 256. */
+const WISP = (() => { const a = noiseTex(256, 41, [4, 8, 16, 32]), o = new Float32Array(65536); for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { const w = a[((y + 90) & 255) * 256 + x] * 46, n = a[((y * 3 + w) & 255) * 256 + x]; o[y * 256 + x] = Math.max(0, 1 - Math.abs(n - 0.5) * 9); } return o; })();
+const PUFF = noiseTex(256, 43, [4, 8, 16, 32]);
+const tap = (T, u, v) => { // smooth lookup
+  const fu = Math.floor(u), fv = Math.floor(v), a = u - fu, b = v - fv, x0 = fu & 255, x1 = (fu + 1) & 255, y0 = (fv & 255) * 256, y1 = ((fv + 1) & 255) * 256, p = T[y0 + x0], q = T[y1 + x0], t = p + (T[y0 + x1] - p) * a;
+  return t + (q + (T[y1 + x1] - q) * a - t) * b;
+};
+const bare = { px: new Uint32Array(0) }; // the slope before anything stands on it, so drifting snow knows what it passes behind
+/** A shadow falls on the slope, so it does not hide the drift. */
+function shadow(...a) { soft(...a); if (L.snow > 0 && bare.px.length === fb.px.length) { const q = fb.px; fb.px = bare.px; soft(...a); fb.px = q; } }
+let driftA = new Uint8Array(0);
+/** Snow streaming over the ground with the wind, in perspective. Worked out before the light is applied, painted after it. */
+function drift(cam) {
+  const { w: W, h: H, px } = fb, n = Math.ceil(W / 2), amt = Math.min(1, L.snow * 0.22 + L.storm * 0.9); if (driftA.length !== n * Math.ceil(H / 2)) driftA = new Uint8Array(n * Math.ceil(H / 2)); driftA.fill(0);
+  for (let y = 0; y < H; y += 2) {
+    const d = rowZ[y] || rowZ[y + 1]; if (!d || d > 95) continue;
+    const wz = cam.z + d, m = d / cam.f, near = smooth(95, 22, d) * smooth(1.2, 3.5, d), row = (y >> 1) * n, wave = Math.sin(wz * 0.5 + sweep * 0.12) * 1.4;
+    for (let i = 0; i < n; i++) {
+      const k = y * W + i * 2; if (px[k] !== bare.px[k]) continue;
+      const x = cam.x + (i * 2 - cam.cx) * m, gust = smooth(0.4, 0.66, tap(PUFF, (x - sweep * 0.75) * 2.1, wz * 1.5)), s = tap(WISP, (x - sweep) * 5.5, (wz + wave) * 13) * 0.75 + tap(WISP, (x - sweep * 1.35) * 10 + 80, (wz - wave) * 24 + 31) * 0.5;
+      const v = (s * (0.5 + gust * 0.75) + gust * 0.24) * near * amt; driftA[row + i] = v > 1 ? 205 : v * 205;
+    }
+  }
+}
+function paintDrift() {
+  const { w: W, h: H, px } = fb, n = Math.ceil(W / 2), c = mix(rgb(250, 252, 255), rgb(190, 206, 242), L.snow * 256 | 0);
+  for (let y = 0; y < H; y += 2) for (let i = 0, r = (y >> 1) * n; i < n; i++) { const a = driftA[r + i]; if (a < 5) continue; for (let j = y; j < Math.min(H, y + 2); j++) for (let x = i * 2; x < Math.min(W, i * 2 + 2); x++) px[j * W + x] = mix(px[j * W + x], c, a); }
+}
+/** Billows of fine snow rolling through the air in front of everything: thickest low down and in gusts, always thin enough to see through. */
+function billows(t) {
+  if (L.storm <= 0) return; const { w: W, h: H, px } = fb, u = 360 / Math.min(H, W * 1.16), c = mix(rgb(236, 242, 255), rgb(176, 194, 236), L.snow * 200 | 0);
+  for (const q of torn) plume(t, c, q);
+  for (let y = H * 0.26 & ~1; y < H; y += 2) {
+    const h = y / H, env = smooth(0.26, 0.46, h) * (1 - 0.45 * smooth(0.6, 1, h)) * L.storm, Y = y * u;
+    for (let x = 0; x < W; x += 2) {
+      const X = x * u, roll = Math.sin(X * 0.016 - sweep * 0.22) * 12, a = tap(PUFF, X * 0.3 - sweep * 3.4, (Y + roll) * 0.62 + t * 2), b = tap(PUFF, X * 0.75 - sweep * 7.5 + 60, (Y - roll) * 1.5 + 90), f = smooth(0.46, 0.7, a * 0.66 + b * 0.34) * env * 150 | 0;
+      if (f < 4) continue; for (let j = y; j < Math.min(H, y + 2); j++) { px[j * W + x] = mix(px[j * W + x], c, f); if (x + 1 < W) px[j * W + x + 1] = mix(px[j * W + x + 1], c, f); }
+    }
+  }
+}
+/** Snow tearing off a treetop and trailing away downwind. */
+function plume(t, c, [x, y, h, k, seed, clipY, fog]) {
+  const n = 34; for (let i = 0; i < n; i++) {
+    const r = Math.abs(Math.sin(seed * 12.9 + i * 78.2)), q = (t * (0.7 + r * 0.5) + i / n + seed) % 1, X = x + (q * 2.9 + 0.12) * k * L.storm, Y = y - h * (0.97 - r * 0.42) + (q * q * 0.75 + Math.sin(q * 9 + seed * 7) * 0.1) * k, s = (0.05 + q * 0.13) * k;
+    soft(X, Y, s * 4.2, s * 0.62, c, 105 * L.storm * (1 - q) * Math.min(1, q * 8) * (1 - fog / 256), clipY);
   }
 }
 
@@ -2061,7 +2135,7 @@ function mirror(x, y, w, h, g) {
   text(Math.ceil(g.gap) + 'M', x + w / 2, y + h + 5, dang ? RED : WHITE, { align: 0.5 });
 }
 
-return { LOOKS, setLight, grade, makeCam, ridgeTop, sky, ground, scene, speech, showroom, skillLight, snowfall, avalanche, mirror };
+return { LOOKS, setLight, grade, makeCam, ridgeTop, sky, ground, keepGround, scene, speech, showroom, skillLight, snowfall, billows, avalanche, mirror };
 })();
 const m0 = (() => {
 const { default: benBoard } = m1;
@@ -2074,7 +2148,7 @@ const { default: ciaraBase } = m7;
 const { default: lukeBoard } = m8;
 const { default: lukeBase } = m9;
 const { fb, setSize, rect, tint, panel, rgb, clamp, lerp, smooth } = m10;
-const { text, textW, logo, GLYPH, INK, WHITE, GOLD, RED, DIM } = m11;
+const { text, textW, jaunty, logo, GLYPH, TINY, tinyW, INK, WHITE, GOLD, RED, DIM } = m11;
 const { save, persist, beats, cleanName, DEFAULT_KEYS } = m12;
 const { sha256, stretch } = m13;
 const { cloud, ask, refresh } = m14;
@@ -2084,7 +2158,7 @@ const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, MAX_WIPES,
 const { buildSprites } = m18;
 const { CHARACTERS, setTexture } = m19;
 const { head, HEAD } = m20;
-const { makeCam, LOOKS, ridgeTop, setLight, grade, sky, ground, scene, speech, showroom, skillLight, snowfall, avalanche, mirror } = m21;
+const { makeCam, LOOKS, ridgeTop, setLight, grade, sky, ground, scene, speech, showroom, skillLight, snowfall, billows, keepGround, avalanche, mirror } = m21;
 
 const cv = document.getElementById('c'), cx = cv.getContext('2d', { alpha: false });
 let img, scale = 1, dpr = 1;
@@ -2323,8 +2397,12 @@ function hud() {
   for (let i = 0; i < 20; i++) rect(8 + i * 5, hot ? H - 36 : H - 27, 4, 7, i < g.p.v / g.vmax * 18 ? rgb(clamp(60 + i * 14, 0, 255), clamp(250 - i * 9, 0, 255), 70) : rgb(60, 84, 130));
   skillUI(g, W, H);
   if (g.wob > 0.05 && !g.p.wipe && Math.floor(g.t * 7) % 2) text(g.wobT ? 'TOO FAST!' : 'EASE OFF!', W / 2, H * 0.8, RED, { k: 2, align: 0.5 });
-  let y = H * 0.21;
-  for (const m of g.msgs) { const pop = m.t < 0.12 ? 1 : 0, k = m.big && textW(m.text, 2 + (m.big > 1)) < W - 10 ? 2 + (m.big > 1 ? 1 : 0) : m.big && textW(m.text, 2) < W - 10 ? 2 : 1; text(m.text, W / 2, y - m.t * 5 - pop * 3, m.big > 1 ? RED : m.big ? GOLD : WHITE, { k, align: 0.5 }); y += k * 8 + 5; if (m.pts) { text('+' + num(m.pts), W / 2, y - m.t * 5, WHITE, { align: 0.5 }); y += 14; } }
+  let y = Math.max(52, H * 0.15); // announcements stack down the right, clear of the line ahead
+  for (const m of g.msgs) {
+    const kx = m.big > 1 ? 2 : 1, ky = m.big ? 2 : 1, rise = 0.07 + (m.text.length * 7 % 5) * 0.012, out = (1 - smooth(0, 0.14, m.t) + smooth(1.72, 1.9, m.t)) * 130, c = m.big > 1 ? RED : m.big ? GOLD : WHITE;
+    for (const l of wrap(m.text, Math.max(14, Math.floor(W * 0.42 / (8 * kx))))) { jaunty(l, W - 8 + out, y, c, { kx, ky, rise }); y += ky * 8 + 4; }
+    if (m.pts) { jaunty('+' + num(m.pts), W - 8 + out, y, m.big ? WHITE : GOLD, { rise }); y += 12; } y += 3;
+  }
   if (g.gap < 24 && Math.floor(g.t * 6) % 2) text('GO GO GO!', W / 2, H * 0.86, RED, { k: 2, align: 0.5 });
 }
 
@@ -2385,11 +2463,11 @@ function draw() {
   cam.cx += (Math.random() - 0.5) * sh * 2; cam.gy += (Math.random() - 0.5) * sh * 2;
   setLight(g.p.z, S.t, S.mode === 'run' ? g.p.v : 2);
   sky(cam, S.t, S.mode === 'title' || S.mode === 'intro' ? drawLogo : null);
-  ground(cam, g); scene(cam, g, { char: S.char, pose, t: S.t, tee: S.mode === 'run' && input.tee > 0 });
+  ground(cam, g); keepGround(); scene(cam, g, { char: S.char, pose, t: S.t, tee: S.mode === 'run' && input.tee > 0 });
   let av = 0;
   if (S.mode === 'intro') av = 0.17 * smooth(0.9, 1.7, t) * (1 - smooth(2.3, 3.4, t)); else if (S.mode === 'run') av = 0.34 * Math.pow(clamp(1 - g.gap / 32, 0, 1), 1.2); else if (S.mode === 'buried') av = lerp(0.34, 1.05, smooth(0, 1.3, t)); else if (S.mode === 'over') av = 1;
-  avalanche(av, S.t); grade(); if (S.mode === 'run') skillLight(cam, g, save.shake && !S.menu);
-  if (S.mode !== 'over') { speech(); snowfall(S.t, S.mode === 'run' ? g.p.v : 2); }
+  avalanche(av, S.t); grade(cam); if (S.mode === 'run') skillLight(cam, g, save.shake && !S.menu);
+  if (S.mode !== 'over') { billows(S.t); speech(); snowfall(S.t, S.mode === 'run' ? g.p.v : 2); }
   if (S.mode === 'title' && !S.menu) titleUI(); if (S.mode === 'intro') introUI(); if (S.mode === 'run') hud(); if (S.mode === 'over') overUI();
   if (S.menu) { btns = []; S.list = null; menuUI(); }
   cx.putImageData(img, 0, 0);
@@ -2440,7 +2518,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus(); refresh();
-  if (DEBUG) window.bb = { showroom, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, beats, SKILLS, sha256, stretch, fx, hold: false };
+  if (DEBUG) window.bb = { showroom, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, beats, SKILLS, sha256, stretch, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase });
