@@ -259,12 +259,14 @@ const DEFAULT_KEYS = {
   spinL: 'ArrowLeft', spinR: 'ArrowRight', front: 'ArrowUp', back: 'ArrowDown',
   skill: 'KeyV', dashL: 'KeyQ', dashR: 'KeyE',
 };
-const save = { name: '', best: 0, runs: 0, meters: 0, scores: [], high: { name: '', air: 0 }, keys: { ...DEFAULT_KEYS }, music: 7, sfx: 8, shake: !matchMedia('(prefers-reduced-motion: reduce)').matches };
+const save = { name: '', best: 0, runs: 0, meters: 0, scores: [], rec: { air: { name: '', v: 0 }, dist: { name: '', v: 0 }, tricks: { name: '', v: 0 } }, keys: { ...DEFAULT_KEYS }, music: 7, sfx: 8, shake: !matchMedia('(prefers-reduced-motion: reduce)').matches };
 const num = (v, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(0, Math.round(v))) : d);
 const metres = (v) => (Number.isFinite(v) ? Math.min(999, Math.max(0, Math.round(v * 10) / 10)) : 0);
 const cleanName = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').slice(0, 10);
 /** On a list sorted best first, keeps only each player's best run. */
 const firstOfName = (s, i, all) => all.findIndex((q) => q.name.trim() === s.name.trim()) === i;
+/** The best value of one kind on the board, and who holds it. */
+const topOf = (k) => save.scores.reduce((a, s) => ((s[k] || 0) > a.v ? { name: s.name, v: s[k] } : a), { name: '', v: 0 });
 try {
   const d = JSON.parse(localStorage.getItem(KEY) || 'null');
   if (d && typeof d === 'object') {
@@ -273,9 +275,10 @@ try {
     save.music = num(d.music, 10, 7); save.sfx = num(d.sfx, 10, 8);
     if (typeof d.shake === 'boolean') save.shake = d.shake;
     if (Array.isArray(d.scores)) save.scores = d.scores.filter((s) => s && Number.isFinite(s.score) && Number.isFinite(s.dist))
-      .map((s) => ({ name: cleanName(s.name) || 'PLAYER', score: s.score, dist: s.dist, air: metres(s.air) }))
+      .map((s) => ({ name: cleanName(s.name) || 'PLAYER', score: s.score, dist: s.dist, air: metres(s.air), tricks: num(s.tricks, 1e12, 0) }))
       .sort((a, b) => b.score - a.score).filter(firstOfName).slice(0, 10);
-    if (d.high && typeof d.high === 'object') save.high = { name: cleanName(d.high.name), air: metres(d.high.air) };
+    const old = d.rec || { air: { name: d.high?.name, v: d.high?.air } }; // saves from before distance and trick records only had a jump record
+    for (const k in save.rec) { const v = k === 'air' ? metres(old[k]?.v) : num(old[k]?.v, 1e12, 0), t = topOf(k); save.rec[k] = v >= t.v ? { name: v ? cleanName(old[k].name) : '', v } : t; }
     for (const k in DEFAULT_KEYS) if (d.keys && typeof d.keys[k] === 'string') save.keys[k] = d.keys[k];
     for (const k in DEFAULT_KEYS) if (!d.keys?.[k]) { // an action newer than this save: its default key may already be taken
       const taken = (c) => Object.keys(save.keys).some((o) => o !== k && save.keys[o] === c);
@@ -284,24 +287,27 @@ try {
   }
 } catch { /* storage unavailable or corrupt: start fresh */ }
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* ignore */ } }
-const qualifies = (score, air = 0) => score > 0 && (metres(air) > save.high.air || save.scores.length < 10 || score > save.scores[9].score);
-/** Keeps each player's best-scoring run, plus their highest jump from any run, and the highest jump by anyone. */
-function addScore(name, score, dist, air = 0) {
-  const e = { name: cleanName(name).trim() || 'PLAYER', score, dist, air: metres(air) }, old = save.scores.find((s) => s.name.trim() === e.name);
-  if (e.air > save.high.air) save.high = { name: e.name, air: e.air };
-  if (old) old.air = e.air = Math.max(e.air, old.air || 0);
+const tidy = (r) => ({ air: metres(r.air), dist: r.dist || 0, tricks: r.tricks || 0 });
+/** Which records a run { air, dist, tricks } beats. */
+const beats = (run) => { const r = tidy(run); return Object.keys(save.rec).filter((k) => r[k] > save.rec[k].v); };
+const qualifies = (score, run = {}) => score > 0 && (beats(run).length > 0 || save.scores.length < 10 || score > save.scores[9].score);
+/** One row per player: their best score, plus their longest distance, highest jump and best trick score from any run. */
+function addScore(name, score, run) {
+  const e = { name: cleanName(name).trim() || 'PLAYER', score, ...tidy(run) }, old = save.scores.find((s) => s.name.trim() === e.name);
+  for (const k of beats(run)) save.rec[k] = { name: e.name, v: e[k] };
+  if (old) for (const k in save.rec) old[k] = e[k] = Math.max(e[k], old[k] || 0);
   save.scores = [...save.scores, e].sort((a, b) => b.score - a.score).filter(firstOfName).slice(0, 10);
   persist();
   return save.scores.findIndex((s) => s.name.trim() === e.name); // the player's row, whichever run it came from
 }
 /** Scoreboard editing: name is one player, or null for everyone. keep leaves the player listed with nothing scored. */
 function wipeScores(name, keep = false) {
-  save.scores = name === null ? [] : keep ? save.scores.map((s) => (s.name === name ? { name, score: 0, dist: 0, air: 0 } : s)).sort((a, b) => b.score - a.score) : save.scores.filter((s) => s.name !== name);
-  if (name === null || save.high.name.trim() === name.trim()) { const t = save.scores.reduce((a, s) => ((s.air || 0) > a.air ? { name: s.name, air: s.air } : a), { name: '', air: 0 }); save.high = t; }
+  save.scores = name === null ? [] : keep ? save.scores.map((s) => (s.name === name ? { name, score: 0, dist: 0, air: 0, tricks: 0 } : s)).sort((a, b) => b.score - a.score) : save.scores.filter((s) => s.name !== name);
+  for (const k in save.rec) if (name === null || save.rec[k].name.trim() === name.trim()) save.rec[k] = topOf(k);
   save.best = Math.max(0, ...save.scores.map((s) => s.score)); persist();
 }
 
-return { DEFAULT_KEYS, save, cleanName, persist, qualifies, addScore, wipeScores };
+return { DEFAULT_KEYS, save, cleanName, persist, beats, qualifies, addScore, wipeScores };
 })();
 const m13 = (() => {
 
@@ -626,7 +632,7 @@ function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
     goofy: !!who.goofy, voice: who.voice || 1, oof: who.oof || 'grunt',
     r: rng(seed), tr: rng(seed ^ 0x5bd1e995), lanes: [], grow: 0, t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, peak: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, flew: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
-    gap: 34, score: 0, tricks: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
+    gap: 34, score: 0, tricks: 0, trickPts: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
   };
   spawn(g);
   return g;
@@ -754,10 +760,10 @@ function land(g) {
   if (f && halves) pts *= 1.5;
   if (pts) {
     g.combo = g.comboT > 0 ? Math.min(g.combo + 1, 8) : 1; g.comboT = 6;
-    pts = Math.round(pts * (1 + (g.combo - 1) * 0.5) / 10) * 10 * x2; g.score += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts);
+    pts = Math.round(pts * (1 + (g.combo - 1) * 0.5) / 10) * 10 * x2; g.score += pts; g.trickPts += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts);
     say(g, trickName(flips, turns, sw, g.goofy, p.pop > 0) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves); charge(g, f * 0.2 + halves * 0.06);
     p.v = Math.max(p.v, Math.min(g.vmax * 1.08, p.v + 3 + f * 2)); g.gap += 4 + f * 4;
-  } else if (p.airT > 1.1 && !input.touch && !p.flew) { const a = Math.round(p.airT * 10) * 10 * x2; g.score += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); charge(g, 0.05); }
+  } else if (p.airT > 1.1 && !input.touch && !p.flew) { const a = Math.round(p.airT * 10) * 10 * x2; g.score += a; g.trickPts += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); charge(g, 0.05); }
 }
 
 function bonk(g, o, why) {
@@ -889,7 +895,7 @@ function tick(g, dt) {
     if (going) p.v = Math.max(vmin, p.v - 1.5 * dt);
     if (!going && p.gSpin) { // a half turn on snow is a revert; a full turn or more is a flatspin
       const n = Math.abs(Math.round(p.gSpin / PI)), pts = n > 1 ? n * 25 : 10; p.gSpin = 0;
-      if (n) { g.score += pts; say(g, n > 1 ? 'FLATSPIN ' + n * 180 : 'REVERT', 0, pts); }
+      if (n) { g.score += pts; g.trickPts += pts; say(g, n > 1 ? 'FLATSPIN ' + n * 180 : 'REVERT', 0, pts); }
     }
   }
   p.crouch = lerp(p.crouch, p.air ? 0.75 : 0.38 + thr * 0.3 + Math.abs(steer) * 0.15, 1 - Math.exp(-9 * dt));
@@ -1956,7 +1962,7 @@ const { default: lukeBoard } = m8;
 const { default: lukeBase } = m9;
 const { fb, setSize, rect, tint, panel, rgb, clamp, lerp, smooth } = m10;
 const { text, textW, logo, GLYPH, INK, WHITE, GOLD, RED, DIM } = m11;
-const { save, persist, addScore, qualifies, wipeScores, cleanName, DEFAULT_KEYS } = m12;
+const { save, persist, addScore, qualifies, beats, wipeScores, cleanName, DEFAULT_KEYS } = m12;
 const { unlocks, sha256, stretch } = m13;
 const { input, bindInput, clearInput, keyName } = m14;
 const { unlock, play, fx, volumes, ambience, suspend } = m15;
@@ -1978,7 +1984,7 @@ function resize() {
   setSize(W, H); cv.width = W; cv.height = H; cv.style.width = W * scale / dpr + 'px'; cv.style.height = H * scale / dpr + 'px';
   img = new ImageData(new Uint8ClampedArray(fb.px.buffer), W, H);
 }
-const S = { mode: 'title', menu: null, t: 0, mt: 0, g: newRun(1), char: 0, bind: null, deny: 0, hot: null, name: '', rank: -1, entering: false, record: false, sel: 0, card: false, cardT: 0, pw: '', caps: true, wrong: 0, sure: '', sureT: 0 };
+const S = { mode: 'title', menu: null, t: 0, mt: 0, g: newRun(1), char: 0, bind: null, deny: 0, hot: null, name: '', rank: -1, entering: false, record: false, sel: 0, card: false, cardT: 0, pw: '', caps: true, wrong: 0, sure: '', sureT: 0, news: [] };
 let btns = [];
 const go = (mode) => { S.mode = mode; S.mt = 0; S.menu = null; S.sel = 0; };
 const openMenu = (m) => { S.menu = m; S.bind = null; S.sel = 0; fx('blip'); };
@@ -2002,12 +2008,13 @@ function toTitle() { clearInput(); S.g = newRun(1); go('title'); play('title'); 
 function pick(d) { S.char = (S.char + d + CHARACTERS.length) % CHARACTERS.length; fx('blip'); }
 function toggleCard() { S.card = !S.card; fx('blip'); }
 function pause(on) { if (on && !playing()) return; clearInput(); S.menu = on ? 'pause' : null; S.sel = 0; fx('blip'); }
+const marks = (g) => ({ air: g.high, dist: g.dist, tricks: g.trickPts });
 function finish() {
   const g = S.g, sc = total(g);
-  save.runs++; save.meters += g.dist; S.record = sc > save.best; S.oldHigh = save.high.air; save.best = Math.max(save.best, sc); persist();
-  S.name = save.name; S.rank = -1; S.entering = qualifies(sc, g.high); go('over'); if (S.record) fx('record');
+  save.runs++; save.meters += g.dist; S.record = sc > save.best; S.news = beats(marks(g)); save.best = Math.max(save.best, sc); persist();
+  S.name = save.name; S.rank = -1; S.entering = qualifies(sc, marks(g)); go('over'); if (S.record) fx('record');
 }
-function submit() { const n = cleanName(S.name).trim(); if (!n) { fx('deny'); return; } save.name = n; S.rank = addScore(n, total(S.g), S.g.dist, S.g.high); S.entering = false; S.mt = 0; S.sel = 0; fx('trick', 3); }
+function submit() { const n = cleanName(S.name).trim(); if (!n) { fx('deny'); return; } save.name = n; S.rank = addScore(n, total(S.g), marks(S.g)); S.entering = false; S.mt = 0; S.sel = 0; fx('trick', 3); }
 function type(ch) { if (ch === 'DEL') S.name = S.name.slice(0, -1); else if (ch === 'OK') return submit(); else if (S.name.length < 10) S.name = cleanName(S.name + ch); fx('key'); }
 function btn(label, x, y, fn, { k = 1, align = 0.5, c = WHITE, pad = 6, w = 0, box = false, nav = true } = {}) {
   const tw = Math.max(w, textW(label, k)), x0 = Math.round(x - tw * align), b = { x: x0 - pad, y: y - pad, w: tw + pad * 2, h: 7 * k + pad * 2, fn, nav };
@@ -2048,7 +2055,7 @@ function statCard(bottom) {
   const pad = 12, lines = wrap(ch.unlocked ? ch.skill.text : 'KEEP BOMBING. THIS RIDER IS STILL WAXING THEIR BOARD.', Math.floor(((portrait ? w : w - 126) - pad * 2) / 8)), body = 34 + 4 * 16 + 8 + 15 + lines.length * 12 + 34;
   const h = portrait ? Math.min(bottom - top, body + 190) : Math.min(bottom - top, Math.max(body, 226)), x = Math.round(W - 8 - w + (1 - S.cardT) * (w + 20)), y = Math.round(top + (bottom - top - h) / 2), mh = portrait ? h - body : h - 70;
   panel(x, y, w, h);
-  const px = Math.min(mh / 1.95, (portrait ? w : 126) / 1.5), mx = portrait ? x + w / 2 : x + 66, my = portrait ? y + 30 + mh - 6 : y + h / 2 + px * 0.9 - 4; showroom(ch, mx, my, px, S.t * 0.9);
+  const px = Math.min(mh / 1.95, (portrait ? w : 126) / 1.5), mx = portrait ? x + w / 2 : x + 66, my = portrait ? y + 30 + mh - 6 : y + h / 2 + px * 0.9 - 4; showroom(ch, mx, my, px, S.t * 0.9); if (!ch.unlocked) ['COMING', 'SOON!'].forEach((s, i) => text(s, mx, my - px * 1.05 + i * 18, S.deny > 0 ? RED : GOLD, { k: 2, align: 0.5 }));
   const sx = portrait ? x + pad : x + 126 + pad; let ty = y + 12; text(ch.name, portrait ? x + w / 2 : sx, ty, ch.unlocked ? GOLD : DIM, { k: 2, align: portrait ? 0.5 : 0 });
   ty += 24 + (portrait ? mh : 0); const bar = Math.min(11, Math.floor((x + w - pad - sx - 94) / 10));
   for (const [key, label] of [['top', 'TOP SPEED'], ['trick', 'TRICK SPEED'], ['turn', 'TURN SPEED'], ['jump', 'JUMP HEIGHT']]) {
@@ -2067,7 +2074,7 @@ function titleUI() {
   if (S.cardT > 0.01) statCard(pk.y - 14);
   if (S.card || S.cardT > 0.4) { /* the card has its own START */ }
   else if (ch.unlocked) { if (S.t % 1.1 < 0.8 || S.hot) btn('START', W / 2, cy, start, { k: big, pad: 14 }); else btns.push({ x: W / 2 - big * 20 - 14, y: cy - 14, w: big * 40 + 28, h: big * 7 + 28, fn: start }); }
-  else btn('LOCKED', W / 2 + sx, cy, start, { k: big - 1, c: S.deny > 0 ? RED : DIM, pad: 14 });
+  else btn('COMING SOON!', W / 2 + sx, cy, start, { k: W < 400 ? 3 : 4, c: S.deny > 0 ? RED : GOLD, pad: 14 });
   if (!S.card) btn(input.touch ? 'STATS' : 'TAB: STATS', W / 2, pk.y - 22, toggleCard, { c: GOLD });
   text(ch.name, W / 2, pk.y + (2 - pk.k) * 4, ch.unlocked ? WHITE : DIM, { k: pk.k, align: 0.5 });
   btn('<', W / 2 - pk.off, pk.y, () => pick(-1), { k: 2, pad: 10 }); btn('>', W / 2 + pk.off, pk.y, () => pick(1), { k: 2, pad: 10 });
@@ -2087,16 +2094,18 @@ function slider(b, y, label, key) {
 }
 const tall = (m) => m.toFixed(1) + 'M';
 function scoreRows(x, w, y, dy) {
-  const cA = x + w - 10, cD = cA - (w < 320 ? 46 : 56), cS = cD - (w < 320 ? 62 : 74), cN = x + (w < 320 ? 24 : 32), top = Math.max(0, ...save.scores.map((s) => s.air || 0));
+  const cA = x + w - 10, cD = cA - (w < 320 ? 46 : 56), cS = cD - (w < 320 ? 62 : 74), cN = x + (w < 320 ? 24 : 32), top = (k) => Math.max(1e-9, ...save.scores.map((s) => s[k] || 0));
   if (!save.scores.length) text('NO RUNS YET. GO BOMB IT!', x + w / 2, y + dy * 3, DIM, { align: 0.5 });
   text('NAME', cN, y, DIM); text('SCORE', cS, y, DIM, { align: 1 }); text('DIST', cD, y, DIM, { align: 1 }); text('AIR', cA, y, DIM, { align: 1 });
   rect(x + 10, y + 11, w - 20, 1, rgb(84, 116, 176)); y += 17;
   save.scores.forEach((s, i) => {
     const c = i === S.rank ? GOLD : i ? WHITE : [rgb(255, 244, 190), rgb(250, 196, 90)], Y = y + i * dy;
-    text(i + 1, cN - 8, Y, DIM, { align: 1 }); text(s.name, cN, Y, c); text(num(s.score), cS, Y, c, { align: 1 }); text(num(s.dist) + 'M', cD, Y, DIM, { align: 1 });
-    text(s.air ? tall(s.air) : '-', cA, Y, s.air && s.air === top ? GOLD : DIM, { align: 1 });
+    text(i + 1, cN - 8, Y, DIM, { align: 1 }); text(s.name, cN, Y, c); text(num(s.score), cS, Y, c, { align: 1 }); text(num(s.dist) + 'M', cD, Y, s.dist === top('dist') ? GOLD : DIM, { align: 1 });
+    text(s.air ? tall(s.air) : '-', cA, Y, s.air === top('air') ? GOLD : DIM, { align: 1 });
   });
-  if (save.high.air) text(`HIGHEST JUMP: ${save.high.name} ${tall(save.high.air)}`, x + w / 2, y + dy * 10 + 1, GOLD, { align: 0.5 });
+  [['tricks', 'BEST TRICKS', num], ['dist', 'LONGEST DISTANCE', (v) => num(v) + 'M'], ['air', 'HIGHEST JUMP', tall]].forEach(([k, label, f], i) => {
+    const r = save.rec[k]; text(`${label}: ${r.v ? r.name + ' ' + f(r.v) : '-'}`, x + w / 2, y + dy * 10 + 2 + i * 12, r.v ? GOLD : DIM, { align: 0.5 });
+  });
 }
 function menuUI() {
   const W = fb.w, m = S.menu;
@@ -2119,7 +2128,7 @@ function menuUI() {
     btn('GITHUB.COM/BEN-BOMBS', W / 2, y + 4, go, { c: GOLD, pad: 3 }); btn('/BEN-BOMBS.GITHUB.IO', W / 2, y + 17, go, { c: GOLD, pad: 3, nav: false });
     text('NO MOOSE WERE HARMED', W / 2, y + 40, DIM, { align: 0.5 });
   } else if (m === 'scores') {
-    const b = box('SCOREBOARD', 340, 310); scoreRows(b.x, b.w, b.y + 40, 19);
+    const b = box('SCOREBOARD', 340, 310); scoreRows(b.x, b.w, b.y + 38, 17);
     text(`RUNS ${num(save.runs)}   TOTAL ${num(save.meters / 1000)}KM`, W / 2, b.y + b.h - 38, DIM, { align: 0.5 }); btn('BACK', W / 2 - 60, b.y + b.h - 20, () => openMenu('options')); btn('EDIT', W / 2 + 60, b.y + b.h - 20, askPassword);
   } else if (m === 'lock') {
     const b = box('EDIT SCOREBOARD', 340, 236), y0 = b.y + 38; text(S.wrong > 0 ? 'WRONG PASSWORD' : 'PASSWORD', W / 2, y0, S.wrong > 0 ? RED : DIM, { align: 0.5 });
@@ -2184,14 +2193,14 @@ function overUI() {
   text(num(total(g)), W / 2, y, WHITE, { k: 3, align: 0.5 }); y += 28;
   text(S.record ? 'NEW BEST!' : 'BEST ' + num(save.best), W / 2, y, S.record ? GOLD : DIM, { align: 0.5 }); y += 15;
   text(`${num(g.dist)}M  ${input.touch ? '' : `${g.tricks} TRICK${g.tricks === 1 ? '' : 'S'}  `}${g.wipes} WIPEOUT${g.wipes === 1 ? '' : 'S'}`, W / 2, y, WHITE, { align: 0.5 }); y += 13;
-  text(g.high ? `HIGHEST JUMP ${tall(g.high)}${g.high > S.oldHigh ? ' - NEW RECORD!' : ''}` : 'NO JUMPS LANDED', W / 2, y, g.high > S.oldHigh ? GOLD : DIM, { align: 0.5 }); y += 16;
+  text(S.news.length ? 'NEW RECORD: ' + S.news.map((k) => ({ air: 'JUMP', dist: 'DISTANCE', tricks: 'TRICKS' }[k])).join(' + ') : `HIGHEST JUMP ${tall(g.high)}${input.touch ? '' : '  TRICK SCORE ' + num(g.trickPts)}`, W / 2, y, S.news.length ? GOLD : DIM, { align: 0.5 }); y += 16;
   if (S.entering) {
     text('ENTER YOUR NAME', W / 2, y, GOLD, { align: 0.5 }); y += 15;
     for (let i = 0; i < 10; i++) { const x = W / 2 - 80 + i * 16; text(S.name[i] || '_', x + 1, y, i === S.name.length && S.t % 0.6 < 0.3 ? GOLD : WHITE, { k: 2 }); } y += 30;
     const step = Math.min(34, (b.w - 12) / 9), rows = ['ABCDEFGHI', 'JKLMNOPQR', 'STUVWXYZ0', '123456789'];
     rows.forEach((r, j) => [...r].forEach((c, i) => btn(c, W / 2 + (i - 4) * step, y + j * 26, () => type(c), { k: 2, pad: 5, nav: false })));
     y += 4 * 26 + 6; btn('DEL', W / 2 - 60, y, () => type('DEL'), { k: 2, nav: false }); btn('OK', W / 2 + 60, y, submit, { k: 2, c: GOLD, nav: false });
-  } else { scoreRows(b.x, b.w, y, 16); btn('BOMB AGAIN', W / 2 - 66, b.y + b.h - 22, retry, { c: GOLD, k: W < 340 ? 1 : 1 }); btn('TITLE', W / 2 + 76, b.y + b.h - 22, toTitle); }
+  } else { scoreRows(b.x, b.w, y, 15); btn('BOMB AGAIN', W / 2 - 66, b.y + b.h - 22, retry, { c: GOLD, k: W < 340 ? 1 : 1 }); btn('TITLE', W / 2 + 76, b.y + b.h - 22, toTitle); }
 }
 function update(dt) {
   S.t += dt; S.deny = Math.max(0, S.deny - dt); S.wrong = Math.max(0, S.wrong - dt); S.sureT = Math.max(0, S.sureT - dt); S.cardT = lerp(S.cardT, S.card ? 1 : 0, 1 - Math.exp(-9 * dt)); if (Math.abs(S.cardT - (S.card ? 1 : 0)) < 0.002) S.cardT = S.card ? 1 : 0; if (S.menu) { ambience(0, 0, 0); return; }
@@ -2271,7 +2280,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus();
-  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, qualifies, SKILLS, sha256, stretch, wipeScores, fx, hold: false };
+  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, addScore, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, qualifies, beats, SKILLS, sha256, stretch, wipeScores, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase });
