@@ -1027,6 +1027,31 @@ function blob(c, X, Y, Z, rx, ry, rz, mat, seg = 14, lats = 10) {
 }
 const ball = (c, r, mat, seg = 10) => blob(c, [1, 0, 0], [0, 1, 0], [0, 0, 1], r, r, r, mat, seg, 8);
 
+/** A bent sheet. at(a, b) gives a point for a and b in 0..1 plus its normal and u, v. */
+function sheet(at, na, nb, mat) {
+  const base = nv;
+  for (let i = 0; i <= na; i++) for (let j = 0; j <= nb; j++) { const q = at(i / na, j / nb); vert(q.p, q.n, q.u, q.v); }
+  for (let i = 0; i < na; i++) for (let j = 0; j < nb; j++) { const a = base + i * (nb + 1) + j, b = a + nb + 1; tris.push(a, a + 1, b, mat, b, a + 1, b + 1, mat); }
+}
+/** Helmet shell: a blob cut away in front, from the brim down, to leave room for the face. Same u and v as blob. */
+function shell(c, X, Y, Z, rx, ry, rz, mat, seg, lats) {
+  sheet((i, j) => {
+    const t = (i * 2 - 1) * Math.PI, low = lerp(0.3, -0.8, smooth(1.12, 1.62, Math.abs(t))), la = lerp(Math.asin(low), Math.PI / 2, j), cy = Math.sin(la), cr = Math.cos(la), s = Math.sin(t) * cr, f = Math.cos(t) * cr, lip = 1 + 0.05 * smooth(0.12, 0, j) * smooth(1.5, 0.9, Math.abs(t)); // the brim juts out a little
+    return { p: add(add(add(c, X, s * rx * lip), Y, cy * ry), Z, f * rz * lip), n: norm(add(add([X[0] * s / rx, X[1] * s / rx, X[2] * s / rx], Y, cy / ry), Z, f / rz)), u: t, v: cy };
+  }, seg, lats, mat);
+}
+/** Ski goggles round the front of a head centred at c: foam, frame with a nose notch, mirrored lens and the strap to each side. u is azimuth, v is -1..1 height. */
+function goggles(c, X, Y, Z, m, hi, under) {
+  const n = hi > 1 ? 24 : 14, W = 1.1, pt = (t, y, r) => add(add(add(c, X, Math.sin(t) * 0.141 * r), Z, Math.cos(t) * 0.165 * r), Y, y), nn = (t, y) => norm(add(add([0, 0, 0], add([X[0] * Math.sin(t), X[1] * Math.sin(t), X[2] * Math.sin(t)], Z, Math.cos(t))), Y, y));
+  const edge = (q, side, rim) => { const round = Math.pow(Math.max(0, 1 - Math.abs(q) ** 5), 0.3), t = q * W; return -0.016 + (side > 0 ? 0.056 - rim : -(0.065 - rim - 0.043 * Math.exp(-((t / 0.24) ** 2)))) * round; };
+  const face = (w, rim, r, mat) => sheet((i, j) => { const q = i * 2 - 1, t = q * w, y = lerp(edge(q, -1, rim), edge(q, 1, rim), j), b = j * 2 - 1; return { p: pt(t, y, r - 0.035 * b * b), n: nn(t, b * 0.35), u: t, v: b }; }, n, 6, mat);
+  face(W, 0, 1, m.frame); face(W - 0.085, 0.012, 1.035, m.lens);
+  for (const s of [-1, 1]) {
+    sheet((i, j) => { const q = i * 2 - 1, t = q * W; return { p: pt(t, edge(q, s, 0), lerp(0.965, 0.66, j)), n: [Y[0] * s, Y[1] * s, Y[2] * s], u: t, v: j }; }, n, 1, m.foam); // closes the gap to the face
+    sheet((i, j) => { const t = s * lerp(W - 0.1, under ? 1.5 : 1.75, i); return { p: pt(t, lerp(-0.034, 0.014, j), lerp(0.97, under ? 0.86 : 0.965, i)), n: nn(t, 0), u: t, v: j }; }, 5, 1, m.band);
+  }
+}
+
 /** A snowboard (or ski) centred at c along L with top normal U. */
 function plank(c, L, U, len, width, top, bottom, edge = MAT.edge, blunt = false, waist = 0.1) {
   const W = cross(U, L), n = 28, half = len / 2, tip = len * 0.1;
@@ -1163,12 +1188,16 @@ const helmet = { spec: 120, f: (u, v) => {
   if (v < -0.42) return set(22, 23, 27);
   if (v > -0.2 && v < 0.06) { if (a > 2.95) return set(64, 66, 72); return v > -0.1 && v < -0.04 ? set(88, 90, 96) : set(20, 20, 25); } // goggle strap and clip
   if (v > 0.5 && v < 0.66 && ((a > 2.35 && a < 2.72) || (a > 1.3 && a < 1.75))) return set(24, 28, 34); // vents
+  if (v > 0.43 && v < 0.5 && a > 0.42 && a < 0.8) return set(20, 22, 27); // slits above the brim
   if (v > 0.78 && v < 0.9 && a > 2.2 && a < 2.85) return set(28, 32, 38);
   if (v > 0.2 && v < 0.24) return set(70, 82, 94);
   const scuff = grain(u * 0.12, v * 0.16) > 0.975 * style.grain ? 46 : 0;
   set(104 + scuff, 121 + scuff, 137 + scuff);
 } };
-const lens = { spec: 190, f: (u, v) => set(255, 96 + v * 60, 20) };
+const lens = { spec: 60, f: (u, v) => { // red mirror going orange to one side, with a dark reflection down the other
+  if (u > 0.2 && u < 0.52) return set(44, 10, 18);
+  const k = smooth(0.05, -0.95, u); set(255, 34 + k * 112 + v * 14, 44 - k * 22);
+} };
 const fleece = { f: (u, v) => { const n = 0.8 + 0.25 * grain(u * 0.6, v * 0.6); set(244 * n, 230 * n, 190 * n); } };
 const leather = { spec: 14, f: (u, v) => { const n = 1.02 - 0.12 * grain(u * 0.3, v * 0.3); set(238 * n, 160 * n, 34 * n); } };
 const TEX = {};
@@ -1188,7 +1217,7 @@ const deck = graphic('ben', [14, 14, 16]);
 const base = { spec: 40, f: (u, v) => (Math.abs(u) < 0.5 && Math.abs(v) < 0.62 ? set(40, 42, 48) : v > 0 ? set(150, 190, 50) : set(50, 120, 200)) };
 const MAT = {
   edge: solid(150, 156, 166, 0), plaid, helmet, lens, fleece, leather, deck, base,
-  hoodie: solid(112, 112, 120, 0.16), pants: solid(34, 35, 42, 0.12), boot: solid(44, 45, 50, 0.1), strap: solid(92, 96, 106, 0.05, 40), bind: solid(240, 238, 228, 0.04, 40), pad: solid(34, 35, 40, 0.1), mask: solid(26, 26, 31, 0.1),
+  hoodie: solid(112, 112, 120, 0.16), pants: solid(34, 35, 42, 0.12), boot: solid(44, 45, 50, 0.1), strap: solid(92, 96, 106, 0.05, 40), bind: solid(240, 238, 228, 0.04, 40), pad: solid(34, 35, 40, 0.1), mask: solid(26, 26, 31, 0.1), frame: solid(48, 50, 56, 0), foam: solid(22, 22, 26, 0), band: solid(26, 26, 31, 0.1),
 };
 const charcoal = { spec: 95, f: (u, v) => { // full-shell helmet, no goggle strap
   const a = Math.abs(u);
@@ -1265,15 +1294,15 @@ const LUKE = {
   helmet: blackShell, lens: { spec: 210, f: (u, v) => { const k = clamp(Math.abs(u) / 1.3, 0, 1); set(255, lerp(70, 200, k) + v * 34, lerp(20, 44, k)); } }, jacket: longParka, hoodie: solid(34, 35, 41, 0.14), mask: solid(236, 188, 162, 0.04), glove: solid(32, 33, 39, 0.12), pants: solid(34, 35, 41, 0.14), boot: solid(26, 27, 32, 0.1),
   deck: graphic('luke', [18, 18, 20]), base: graphic('lukeBase', [26, 26, 28], { mirror: -1 }), edge: solid(44, 45, 50, 0), bind: solid(30, 31, 36, 0.06, 50), pad: solid(18, 18, 22, 0.06),
 };
-const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1.06,
+const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', chinStrap: true, bindings: 'strap', voice: 1.06,
     stats: { top: 5, trick: 10, turn: 5, jump: 5 }, skill: { id: 'show', name: 'SHOWTIME', text: '10 SECONDS OF FASTER SPINS, PERFECT LANDINGS, AND DOUBLE TRICK AND AIR POINTS.' } },
-  { name: 'DALLIN', unlocked: true, hat: 'helmet', bindings: 'step', goofy: true, voice: 0.92, skin: DALLIN, bulk: 1.05, straightSleeves: 0.09, hood: 1.2, visor: 1.14, blunt: true,
+  { name: 'DALLIN', unlocked: true, hat: 'helmet', bindings: 'step', goofy: true, voice: 0.92, skin: DALLIN, bulk: 1.05, straightSleeves: 0.09, hood: 1.2, strapUnder: true, blunt: true,
     stats: { top: 10, trick: 4, turn: 5, jump: 6 }, skill: { id: 'wave', name: 'SHOCKWAVE', text: 'BLASTS TREES, SKIERS AND MOOSE OUT OF THE WAY, AND SHOVES THE AVALANCHE BACK.' } },
-  { name: 'JAMAY', unlocked: true, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 1, skin: JAMAY, size: 0.94, bulk: 0.95, shoulders: 0.88, baggy: true, straightSleeves: 0.094, ponytail: { len: 1, out: 0 }, hood: 1.22, visor: 1.14, blunt: true,
+  { name: 'JAMAY', unlocked: true, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 1, skin: JAMAY, size: 0.94, bulk: 0.95, shoulders: 0.88, baggy: true, straightSleeves: 0.094, ponytail: { len: 1, out: 0 }, hood: 1.22, blunt: true,
     stats: { top: 4, trick: 6, turn: 10, jump: 5 }, skill: { id: 'blink', name: 'BLINK', text: 'TELEPORTS LEFT OR RIGHT IN A FLASH OF LIGHT, EVEN IN MID-AIR. A FULL CHARGE HOLDS 3.' } },
-  { name: 'CIARA', unlocked: true, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.93, skin: CIARA, size: 0.97, bulk: 0.96, shoulders: 0.9, straightSleeves: 0.094, ponytail: { len: 0.62, out: 0.045 }, furHood: true, hood: 1.12, visor: 1.14,
+  { name: 'CIARA', unlocked: true, hat: 'helmet', bindings: 'strap', oof: 'oofHer', voice: 0.93, skin: CIARA, size: 0.97, bulk: 0.96, shoulders: 0.9, straightSleeves: 0.094, ponytail: { len: 0.62, out: 0.045 }, furHood: true, hood: 1.12,
     stats: { top: 4, trick: 5, turn: 6, jump: 10 }, skill: { id: 'angel', name: 'SNOW ANGEL', text: 'GROWS WINGS OF ICE AND GLIDES OVER EVERYTHING FOR A FEW SECONDS.' } },
-  { name: 'LUKE', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1, skin: LUKE, size: 0.985, bulk: 1.03, long: true, straightSleeves: 0.098, softHood: true, hood: 1.1, visor: 1.16,
+  { name: 'LUKE', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1, skin: LUKE, size: 0.985, bulk: 1.03, long: true, straightSleeves: 0.098, softHood: true, hood: 1.1,
     stats: { top: 5, trick: 6, turn: 7, jump: 7 }, skill: { id: 'kami', name: 'KAMIKAZE', text: 'WHEEEE!' } },
   ...['mohawk', 'cowboy', 'bunny', 'horns', 'afro', 'cap'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [0.92, 1.08, 0.94, 1.16, 1, 1.05][i] }))];
 
@@ -1360,8 +1389,9 @@ function rider(p, ch, skin = {}, hi = 1) {
   const hf = [Math.sin(p.head), 0, Math.cos(p.head)], hr = [hf[2], 0, -hf[0]], up = [0, 1, 0], hc = add(add(p.neck, U, 0.2), hf, 0.03);
   blob(add(add(p.neck, Z, -0.055), U, 0.0), R, U, Z, 0.15 * b * (ch.hood || 1), 0.07 * (ch.hood || 1), 0.11 * (ch.hood || 1), m.hoodie, sg, 8);
   tube(add(p.neck, U, -0.02), add(p.neck, U, 0.075), 0.098, 0.088, m.hoodie, sg);
-  blob(add(hc, up, -0.07), hr, up, hf, 0.092, 0.1, 0.105, m.mask, sg, 8);
-  blob(add(add(hc, hf, 0.075), up, -0.012), hr, up, hf, 0.098 * (ch.visor || 1), 0.052 * (ch.visor || 1), 0.07 * (ch.visor || 1), m.lens, sg, 8);
+  blob(add(add(hc, up, -0.07), hf, 0.008), hr, up, hf, 0.1, 0.1, 0.118, m.mask, sg, 10);
+  goggles(hc, hr, up, hf, m, hi, ch.strapUnder);
+  if (ch.chinStrap) { const q = add(add(add(hc, hr, -0.05), up, -0.15), hf, 0.105); tube(add(add(hc, hr, -0.098), up, -0.07), q, 0.013, 0.013, m.band, 6); ball(q, 0.02, m.foam, 8); tube(q, add(add(q, up, -0.075), hf, 0.012), 0.013, 0.015, m.band, 6); } // buckled under the jaw, loose end hanging
   const top = add(hc, up, 0.12), hat = ch.hat;
   if (ch.furHood) { // parka hood lying open down the back, its fur edge wrapped round the hoodie
     blob(add(add(p.neck, Z, -0.1), U, -0.085), R, U, Z, 0.165, 0.12, 0.105, m.jacket, sg, 10);
@@ -1374,7 +1404,8 @@ function rider(p, ch, skin = {}, hi = 1) {
     ball(add(root, up, -0.012), 0.04, m.boot, 8); // hair tie
   }
   if (hat === 'helmet') {
-    blob(add(hc, up, 0.015), hr, up, hf, 0.13, 0.142, 0.15, m.helmet, hi > 1 ? 40 : 18, hi > 1 ? 26 : 12);
+    blob(add(hc, up, 0.03), hr, up, hf, 0.12, 0.085, 0.134, m.foam, sg, 8); // padding inside the brim
+    shell(add(hc, up, 0.015), hr, up, hf, 0.134, 0.146, 0.158, m.helmet, hi > 1 ? 44 : 24, hi > 1 ? 24 : 12);
   } else {
     blob(add(hc, up, 0.01), hr, up, hf, 0.122, 0.135, 0.138, m.hat || m.mask, sg, 10);
     const q = m.hat || m.mask;
@@ -1530,7 +1561,7 @@ const BEN = {
   art: [
     '......oooo', '....oohhhh', '...ohhhhvv', '..ohllhhvv', '..ohllhhhh', '.ohllvvhhh', '.ohlhvvhhh', '.ohlhhhhhh', '.ohhhhhhhh', '.odddddddd',
     'osssssssss', 'ossggggggg', 'ossggggggg', 'ossggggggg', '.osggggggs', '.oossssssm', '..ommmmmmm', '..onnnnnnn', '...onnnnnn', '....oooooo'],
-  h: [108, 126, 144], l: [164, 184, 204], d: [70, 84, 100], v: [26, 30, 38], s: [34, 34, 42], m: [48, 48, 56], n: [126, 126, 136], lens: [[255, 170, 40], [255, 92, 16]],
+  h: [108, 126, 144], l: [164, 184, 204], d: [70, 84, 100], v: [26, 30, 38], s: [34, 34, 42], m: [48, 48, 56], n: [126, 126, 136], lens: [[255, 34, 46], [255, 150, 26]], band: [52, 14, 22],
 };
 const DALLIN = {
   art: [
@@ -1567,7 +1598,8 @@ function bakeHead(name) {
     let k = f.art[y][x < N / 2 ? x : N - 1 - x]; if (k === '.') continue;
     if (x >= N / 2 && k === 'l') k = 'h'; else if (x > 15 && k === 'h') k = 'd'; // lit from the left, like the riders
     let c = k === 'o' ? INK : f[k];
-    if (k === 'g') { const t = clamp((y - 10) / 5, 0, 1); c = f.lens[0].map((v, i) => v + (f.lens[1][i] - v) * t); if (x + y === 17 || x + y === 18) c = c.map((v) => v + (255 - v) * 0.65); lens[y * N + x] = 1; }
+    if (k === 'g' && f.band && (x === 6 || x === 7)) { c = f.band; lens[y * N + x] = 1; } else if (k === 'g') { const t = f.band ? clamp((x - 8) / 8, 0, 1) : clamp((y - 10) / 5, 0, 1); // Ben's lens runs red to orange sideways, past a dark reflection
+      c = f.lens[0].map((v, i) => v + (f.lens[1][i] - v) * t); if (x + y === 17 || x + y === 18) c = c.map((v) => v + (255 - v) * 0.65); lens[y * N + x] = 1; }
     const g = k === 'o' ? 0 : (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) * 0.45 + 34;
     live[y * N + x] = rgb(c[0] | 0, c[1] | 0, c[2] | 0); dead[y * N + x] = k === 'o' ? rgb(...INK) : rgb(g * 0.92 | 0, g * 0.97 | 0, g * 1.12 | 0);
   }
@@ -2349,7 +2381,7 @@ function loop(now) {
 }
 function boot() {
   resize(); buildSprites(); cv.focus(); refresh();
-  if (DEBUG) window.bb = { S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, beats, SKILLS, sha256, stretch, fx, hold: false };
+  if (DEBUG) window.bb = { showroom, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, GLYPH, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, beats, SKILLS, sha256, stretch, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase });
