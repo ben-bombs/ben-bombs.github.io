@@ -847,7 +847,7 @@ function useSkill(g, launch) {
   if (g.skill === 'blink' && Math.abs(to - p.x) < 1) { fx('deny'); return; }
   g.charge = Math.max(0, g.charge - SKILLS[g.skill].cost); g.on = SKILLS[g.skill].on; if (!g.on) g.cd = SKILLS[g.skill].cd; fx(g.skill);
   if (g.skill === 'blink') {
-    burst(g, p.x, p.y + 0.8, p.z, 14, 5, 3, rgb(206, 176, 255)); g.slide += p.x - to; g.blink = { t: 0, from: p.x, to }; p.x = to; burst(g, p.x, p.y + 0.8, p.z, 18, 6, 4, rgb(240, 226, 255)); // g.slide lets the camera glide after the rider
+    burst(g, p.x, p.y + 0.8, p.z, 14, 5, 3, rgb(206, 176, 255)); g.slide += p.x - to; g.blink = { t: 0, from: p.x, to }; p.x = to; p.safe = Math.max(p.safe, 1.5); /* untouchable for the half-second flash and one second more */ burst(g, p.x, p.y + 0.8, p.z, 18, 6, 4, rgb(240, 226, 255)); // g.slide lets the camera glide after the rider
   } else if (g.skill === 'wave') { g.wave = { t: 0, x: p.x, z: p.z }; g.shake = 1; g.gap = Math.min(120, g.gap + 30); say(g, 'SHOCKWAVE!', 1); }
   else if (g.skill === 'show') say(g, 'SHOWTIME!', 1);
   else if (g.skill === 'kami') say(g, 'KAMIKAZE!', 2);
