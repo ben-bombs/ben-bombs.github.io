@@ -178,11 +178,11 @@ return { DEFAULT_KEYS, save, cleanName, setBoard, persist, beats };
 })();
 const m5 = (() => {
 const { save } = m6;
-const input = { down: new Set(), touch: matchMedia('(pointer: coarse)').matches, steer: 0, throttle: 0, jump: 0, flipTap: 0, skill: 0, dash: 0, tee: 0 };
+const input = { down: new Set(), touch: matchMedia('(pointer: coarse)').matches, steer: 0, throttle: 0, jump: 0, skill: 0, dash: 0, tee: 0 };
 const BAR = 46;
 const fingers = new Map();
 const held = (a) => input.down.has(save.keys[a]);
-function clearInput() { input.down.clear(); fingers.clear(); input.steer = input.throttle = input.jump = input.flipTap = input.skill = input.dash = input.tee = 0; }
+function clearInput() { input.down.clear(); fingers.clear(); input.steer = input.throttle = input.jump = input.skill = input.dash = input.tee = 0; }
 /** T strikes a T-pose, unless the player has given that key another job. */
 const tee = (c) => c === 'KeyT' && !Object.values(save.keys).includes(c);
 function holdTee(dt) { input.tee = [...input.down].some(tee) ? 0.3 : Math.max(0, input.tee - dt); }
@@ -200,7 +200,6 @@ function bindInput(el, h) {
     input.down.add(e.code); if (tee(e.code)) input.tee = 0.3; // a quick tap still shows
     if (e.code === k.jump) input.jump = 0.13;
     if (e.code === k.skill) input.skill = 1; else if (e.code === k.dashL) input.dash = -1; else if (e.code === k.dashR) input.dash = 1;
-    if (e.code === k.front) input.flipTap = 1; else if (e.code === k.back) input.flipTap = -1;
   });
   addEventListener('keyup', (e) => input.down.delete(e.code));
   addEventListener('blur', () => { clearInput(); h.blur(); });
@@ -420,6 +419,7 @@ function fx(name, k = 1, delay = 0) {
     case 'kami': osc('sawtooth', 70, t, 0.9, 0.3, sfx, { to: 420, lp: 1800 }); osc('square', 52, t, 0.9, 0.14, sfx, { to: 210, lp: 900 }); hit(t, 0.9, 0.3, 'lowpass', 400, sfx, 3000); break;
     case 'hug': seq(['D5', 'F#5', 'A5', 'D6', 'B5', 'D6'], 0.07, 'triangle', 0.17); hit(t, 0.8, 0.2, 'bandpass', 2400, sfx, 5200); break; // a rustle and a bit of birdsong
     case 'hugged': hit(t, 0.22, 0.34, 'bandpass', 2000, sfx, 4800); osc('triangle', 520 * 2 ** (k / 12), t + 0.02, 0.12, 0.13, sfx, { to: 780 * 2 ** (k / 12) }); break;
+    case 'dizzy': for (let i = 0; i < 4; i++) osc('triangle', 1500 + (i % 2) * 420, t + i * 0.13, 0.12, 0.05 + 0.06 * k, sfx, { to: 2300 - (i % 2) * 500 }); osc('sine', 340, t, 0.6, 0.05 * k, sfx, { to: 250 }); break; // little birds
     case 'wobble': for (let i = 0; i < 9; i++) { osc('square', i % 2 ? 210 : 150, t + i * 0.12, 0.09, 0.14, sfx); hit(t + i * 0.12, 0.06, 0.25, 'bandpass', 900, sfx); } break;
     case 'key': osc('square', 980, t, 0.03, 0.05, sfx); break;
     case 'record': seq(['G4', 'B4', 'D5', 'G5', 'D5', 'G5'], 0.09); break;
@@ -481,7 +481,7 @@ const any = (a) => a[(Math.random() * a.length) | 0];
 function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
   const st = (k) => STAT[k](who.stats?.[k] ?? 5);
   const g = {
-    skill: who.skill?.id || '', on: 0, cd: 0, charge: 0, wob: 0, wobT: 0, wave: null, blink: null, slide: 0, trick: st('trick'), turn: st('turn'), jump: st('jump'),
+    skill: who.skill?.id || '', on: 0, cd: 0, charge: 0, wob: 0, wobT: 0, press: null, pr: 0, pe: 1, spun: 0, dizzy: 0, stars: 0, wave: null, blink: null, slide: 0, trick: st('trick'), turn: st('turn'), jump: st('jump'),
     facts: !!who.facts, factIn: 15, words: null, hugs: 0, calm: 0, goofy: !!who.goofy, voice: who.voice || 1, oof: who.oof || 'grunt',
     r: rng(seed), tr: rng(seed ^ 0x5bd1e995), lanes: [], grow: 0, t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, peak: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, flew: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
@@ -559,7 +559,7 @@ function burst(g, x, y, z, n, sp, up = 2, c = 0) {
 function wipeout(g, why) {
   const p = g.p; if (p.wipe > 0 || p.safe > 0 || (p.flew && p.air)) return false; // nothing can touch an angel between takeoff and landing
   p.wipe = 1.5; p.tumble = 0; p.combo = 0; g.combo = 0; g.wipes++; g.shake = 1;
-  p.yawT = p.yaw; p.gSpin = 0; g.wob = g.wobT = 0;
+  p.yawT = p.yaw; p.gSpin = 0; g.wob = g.wobT = 0; g.press = null; if (g.dizzy) g.stars = 3; g.spun = g.dizzy = 0; g.msgs = g.msgs.filter((m) => !m.live);
   if (g.on > 0) { g.on = 0; g.cd = SKILLS[g.skill].cd; }
   const left = MAX_WIPES - g.wipes; g.out = left <= 0;
   say(g, left === 1 ? 'LAST CHANCE!' : left > 0 ? left + ' WIPEOUTS LEFT' : 'THAT WAS NUMBER ' + MAX_WIPES, 0); say(g, g.out ? 'WIPED OUT!' : 'WIPEOUT!', 2); if (why) say(g, why, 0);
@@ -599,6 +599,9 @@ const cleanRate = (m) => 1 + Math.min(4, Math.floor(m / 400)) * 0.5;
 /** Tricks are a bonus on top of the ride: so much per flip and per half turn, however many there are, up to a limit. */
 const trickWorth = (flips, halves) => Math.min(300, (flips * 80 + halves * 20) * (flips && halves ? 1.25 : 1));
 
+/** A press held for t seconds with some half turns in it: worth more every second, and paid when it is let go. */
+const pressWorth = (t, halves) => (t < 0.4 ? 0 : Math.max(5, Math.round((t < 10 ? 8 * t + 0.8 * t * t : 160 + 24 * (t - 10)) / 5 + halves * 2) * 5));
+const GIDDY = 30, FALL = 38; // seconds of nonstop spinning until a rider gets dizzy, and until they go over
 const using = (g, id) => g.skill === id && g.on > 0;
 function land(g) {
   const p = g.p, hard = clamp(-(p.vy + steep(p.z) * p.v) / 14, 0.25, 1), ye = Math.abs(p.yaw - Math.round(p.yaw / PI) * PI), fe = Math.abs(p.flip - Math.round(p.flip / (2 * PI)) * 2 * PI);
@@ -608,20 +611,44 @@ function land(g) {
   const show = using(g, 'show'), x2 = show ? 2 : 1; // SHOWTIME: every landing is perfect and pays double
   if (p.flew) p.safe = Math.max(p.safe, 0.8);
   if (fe > 0.95 && !show) return wipeout(g, 'UNDER ROTATED');
-  if (ye > 1.05 && !show) return wipeout(g, 'CAUGHT AN EDGE');
-  p.yaw = p.yawT; input.flipTap = 0;
+  const butter = ye > 1.05 && !show && g.press; // came off the snow in a press and is still holding it: spins on, but the jump earns no trick
+  if (ye > 1.05 && !show && !butter) return wipeout(g, 'CAUGHT AN EDGE');
+  if (!butter) p.yaw = p.yawT;
   const f = Math.abs(flips), sw = isSwitch(p.yaw0);
   if (p.peak >= 0.5) { // only landed jumps count, for points and for the record
     const h = Math.round(p.peak * 10) / 10, [name, rate] = airClass(h), a = Math.max(5, Math.round(h * rate / 5) * 5) * x2;
     g.high = Math.max(g.high, h); g.score += a; say(g, `${name} ${h.toFixed(1)}M`, 0, a); charge(g, h < 3.5 ? 0.01 : h < 8 ? 0.05 : 0.1);
   }
-  let pts = trickWorth(f, halves);
+  let pts = butter ? 0 : trickWorth(f, halves);
   if (pts) {
     g.combo = g.comboT > 0 ? Math.min(g.combo + 1, 6) : 1; g.comboT = 6;
     pts = Math.round(pts * (1 + (g.combo - 1) * 0.1) / 5) * 5 * x2; g.score += pts; g.trickPts += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts);
     say(g, trickName(flips, turns, sw, g.goofy, p.pop > 0) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves); charge(g, f * 0.2 + halves * 0.06);
     p.v = Math.max(p.v, Math.min(g.vmax * 1.08, p.v + 3 + f * 2)); g.gap += 4 + f * 4;
   } else if (p.airT > 1.1 && !input.touch && !p.flew) { const a = Math.round(p.airT * 2) * 5 * x2; g.score += a; g.trickPts += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); charge(g, 0.05); }
+}
+
+/** Up leans on the nose, down on the tail. It carries on through small hops while the key stays down, and only counts if it is let go without a crash. */
+function pressing(g, dir, turned, dt) {
+  const p = g.p, q = g.press; g.pr = lerp(g.pr, q && !p.air && p.wipe <= 0 ? 1 : 0, 1 - Math.exp(-11 * dt)); if (p.wipe > 0) return;
+  if (q && dir !== q.dir) {
+    const pts = pressWorth(q.t, q.halves) * (using(g, 'show') ? 2 : 1); g.press = null; p.gSpin = 0; if (q.msg) q.msg.live = false;
+    if (pts) { q.msg.pts = pts; q.msg.t = 0.3; g.score += pts; g.trickPts += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts); charge(g, Math.min(0.15, q.t * 0.015)); fx('trick', 1); }
+  }
+  if (p.air || !dir) return;
+  if (!g.press) { g.press = { dir, t: 0, turn: 0, halves: 0, msg: null }; g.pe = dir * (Math.cos(p.yaw) >= 0 ? 1 : -1); return; } // pe: which end of the board is down, whichever way it spins
+  const n = g.press; n.t += dt; n.turn += turned; n.halves = Math.floor(Math.abs(n.turn) / PI + 0.1); if (n.t < 0.4) return;
+  if (!n.msg) n.msg = { text: '', big: 1, pts: 0, t: 0, live: true }; if (!g.msgs.includes(n.msg)) { g.msgs.unshift(n.msg); if (g.msgs.length > 3) g.msgs.pop(); }
+  n.msg.t = Math.min(n.msg.t, 0.5); n.msg.text = `${dir > 0 ? 'NOSE' : 'TAIL'} PRESS ${n.halves ? n.halves * 180 + ' ' : ''}${n.t.toFixed(1)}S`; n.msg.pts = pressWorth(n.t, n.halves) * (using(g, 'show') ? 2 : 1);
+  if (Math.random() < dt * 26) burst(g, p.x + Math.sin(p.yaw) * g.pe * 0.7, p.y, p.z + Math.cos(p.yaw) * g.pe * 0.7, 1, 2.5, 1.4);
+}
+/** Anyone who spins for half a minute without a break gets dizzy, staggers more and more, and goes over. */
+function dizziness(g, spin, dt) {
+  const p = g.p; g.stars = Math.max(0, g.stars - dt); if (p.wipe > 0) return;
+  g.spun = spin ? g.spun + dt : Math.max(0, g.spun - dt * 5); const was = g.dizzy; g.dizzy = clamp((g.spun - GIDDY) / (FALL - GIDDY), 0, 1); if (!g.dizzy) return;
+  if (!was && spin) say(g, 'GETTING DIZZY...', 0); if (Math.floor(g.t / 1.3) !== Math.floor((g.t - dt) / 1.3)) fx('dizzy', g.dizzy);
+  if (!p.air) p.vx += (Math.sin(g.t * 5.3) + Math.sin(g.t * 8.9) * 0.7) * g.dizzy * 62 * dt;
+  if (g.dizzy >= 1 && !p.air) wipeout(g, 'TOO DIZZY');
 }
 
 function bonk(g, o, why) {
@@ -713,7 +740,7 @@ function makeWay(g, o, dt) {
 /** Every half minute or so, in a quiet moment, Brooke shares something about trees. */
 function chat(g, dt) {
   const p = g.p, w = g.words; g.calm = Math.max(0, g.calm - dt); if (w && (w.t += dt) > w.life) g.words = null; if (!g.facts) return;
-  g.factIn -= dt; if (g.factIn < 0 && !g.words && !p.air && p.wipe <= 0 && p.safe <= 0 && g.gap > 22 && !g.on && !g.msgs.length) { speak(g, fact()); g.factIn = 26 + Math.random() * 8; }
+  g.factIn -= dt; if (g.factIn < 0 && !g.words && !p.air && p.wipe <= 0 && p.safe <= 0 && g.gap > 22 && !g.on && g.msgs.every((m) => m.live)) { speak(g, fact()); g.factIn = 26 + Math.random() * 8; }
 }
 
 function tick(g, dt) {
@@ -724,7 +751,7 @@ function tick(g, dt) {
   g.steer = steer;
   const spin = (held('spinR') ? 1 : 0) - (held('spinL') ? 1 : 0), flipKey = (held('front') ? 1 : 0) - (held('back') ? 1 : 0);
   if (!flipKey) p.flipLock = false;
-  let flip = p.flipLock ? 0 : flipKey; // the press that popped a nollie or ollie must be released before it can flip
+  const flip = p.air && !p.flipLock ? flipKey : 0; // a key already held for a press must be released before it can flip
   input.jump = Math.max(0, input.jump - dt);
   g.comboT -= dt; p.safe = Math.max(0, p.safe - dt); g.shake = Math.max(0, g.shake - dt * 1.8);
 
@@ -732,7 +759,7 @@ function tick(g, dt) {
     p.wipe -= dt; p.tumble += dt; p.v = lerp(p.v, 4.5, 1 - Math.exp(-3.2 * dt)); p.vx *= Math.exp(-3 * dt); steer = 0;
     if (Math.random() < dt * 40) burst(g, p.x, p.y + 0.3, p.z, 1, 5, 3);
     if (p.wipe <= 0.2 && g.out) { p.wipe = 0.2; g.dead = true; }
-    if (p.wipe <= 0) { p.wipe = 0; p.safe = 1.7; p.yaw = p.yawT = 0; p.flip = p.flipT = 0; p.v = 9; p.vy = 0; input.flipTap = 0; }
+    if (p.wipe <= 0) { p.wipe = 0; p.safe = 1.7; p.yaw = p.yawT = 0; p.flip = p.flipT = 0; p.v = 9; p.vy = 0; }
   } else if (!p.air) {
     const wild = using(g, 'kami') || g.wobT > 0, cruise = lerp(24, 31, smooth(0, 7000, d)), tgt = thr >= 0 ? lerp(cruise, vmax, thr) : lerp(cruise, vmin, -thr);
     if (wild && p.v > vmax - 0.3 && thr > 0.6) p.v = Math.min(LIMIT, p.v + PUSH(vmax) * Math.exp(-2 * Math.max(0, p.v - vmax) / (LIMIT - vmax)) * dt);
@@ -741,22 +768,20 @@ function tick(g, dt) {
   }
   const flying = using(g, 'angel') && p.air, grip = flying ? 5 : p.air ? 1.5 : 7.5; if (flying && p.v < vmax) p.v = Math.min(vmax, p.v + 12 * dt);
   g.wind = windAt(d) * (1 + 0.12 * Math.sin(g.t * 0.9) + 0.08 * Math.sin(g.t * 2.3)); // gusts, but never lets up
-  if (p.wipe <= 0) p.vx = lerp(p.vx, steer * (7 + Math.min(p.v, 44) * 0.36) * g.turn + g.wind, 1 - Math.exp(-grip * dt));
+  if (p.wipe <= 0) p.vx = lerp(p.vx, steer * (7 + Math.min(p.v, 44) * 0.36) * g.turn * (1 - 0.25 * g.pr) + g.wind, 1 - Math.exp(-grip * dt));
   p.x += p.vx * dt; p.z += p.v * dt;
   const c = mid(p.z), w = halfW(p.z) + 5;
   if (Math.abs(p.x - c) > w - 4 && !p.air && p.wipe <= 0) p.v = Math.max(vmin, p.v - 16 * dt); // deep powder
   p.x = bound(p.x, p.z);
 
   const ramp = rampAt(g, p.x, p.z), floor = hill(p.z) + (ramp ? ramp.h * ((p.z - ramp.z) / ramp.l) ** 1.35 : 0);
-  const launch = (vy, s) => { p.air = true; p.gSpin = 0; p.airT = 0; p.peak = 0; p.flew = false; p.vy = vy * g.jump - fall; p.yaw0 = Math.round(p.yaw / PI) * PI; p.flip = p.flipT = 0; input.flipTap = 0; input.jump = 0; fx(s); burst(g, p.x, p.y, p.z, 8, 4, 2); };
+  const launch = (vy, s) => { p.air = true; p.gSpin = 0; p.airT = 0; p.peak = 0; p.flew = false; p.vy = vy * g.jump - fall; p.yaw0 = Math.round(p.yaw / PI) * PI; p.flip = p.flipT = 0; p.flipLock = !!flipKey; p.pop = flipKey > 0 ? 1 : -1; input.jump = 0; fx(s); if (s === 'jump' && flipKey > 0) say(g, 'NOLLIE'); burst(g, p.x, p.y, p.z, 8, 4, 2); };
   if (!p.air) {
-    const tap = p.wipe <= 0 ? input.flipTap : 0; p.pop = tap > 0 ? 1 : -1; // up arrow pops off the nose, down arrow and jump off the tail
-    if (tap) { input.jump = 0.13; p.flipLock = true; flip = 0; say(g, tap > 0 ? 'NOLLIE' : 'OLLIE'); }
     if (g.ramp && !ramp && p.wipe <= 0 && p.z > g.ramp.z + g.ramp.l) launch(g.ramp.vy * clamp(0.62 + p.v / 75, 0.75, 1.15) + (input.jump > 0 ? 2.2 : 0), 'launch');
     else if (input.jump > 0 && p.wipe <= 0) { if (ramp) { p.y = floor; launch(ramp.vy * (0.5 + 0.5 * (p.z - ramp.z) / ramp.l) + 2.2, 'launch'); } else launch(6.7, 'jump'); }
     else p.y = floor;
   }
-  useSkill(g, launch); skills(g, dt);
+  const yaw0 = p.yaw, flat = !p.air; useSkill(g, launch); skills(g, dt);
   g.ramp = p.air ? null : ramp;
   if (p.air) {
     p.airT += dt; p.vy -= G * dt;
@@ -769,9 +794,11 @@ function tick(g, dt) {
     if (going) p.v = Math.max(vmin, p.v - 1.5 * dt);
     if (!going && p.gSpin) { // a half turn on snow is a revert; a full turn or more is a flatspin
       const n = Math.abs(Math.round(p.gSpin / PI)), pts = Math.min(50, n * 5); p.gSpin = 0;
-      if (n) { g.score += pts; g.trickPts += pts; say(g, n > 1 ? 'FLATSPIN ' + n * 180 : 'REVERT', 0, pts); }
+      if (n && !g.press) { // inside a press it counts toward that instead
+        g.score += pts; g.trickPts += pts; say(g, n > 1 ? 'FLATSPIN ' + n * 180 : 'REVERT', 0, pts); }
     }
   }
+  pressing(g, flipKey, flat && !p.air ? p.yaw - yaw0 : 0, dt); dizziness(g, spin, dt);
   p.crouch = lerp(p.crouch, p.air ? 0.75 : 0.38 + thr * 0.3 + Math.abs(steer) * 0.15, 1 - Math.exp(-9 * dt));
   p.grab = lerp(p.grab, !input.touch && p.air && !p.flew && p.airT > 0.25 && p.vy + fall > -8 ? 1 : 0, 1 - Math.exp(-8 * dt));
   p.lean = lerp(p.lean, p.air ? steer * 0.15 : clamp((p.vx - g.wind * 1.6) / 26, -0.75, 0.75), 1 - Math.exp(-10 * dt));
@@ -815,7 +842,7 @@ function tick(g, dt) {
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, pressWorth, GIDDY, tick, total };
 })();
 const m8 = (() => {
 const { fb, rgb, mix, emit, clamp, lerp, smooth, noiseTex, rng } = m3;
@@ -2689,8 +2716,12 @@ function player(cam, g, o) {
     const sw = (1 - Math.cos(p.yaw)) / 2, w = Math.sin(g.t * 5) * 0.4 + p.vx * 0.06;
     pose = ridePose(p.crouch, p.grab, sw, w);
     if (ch.goofy) pose = goofy(pose); pose = riding(pose);
+    if (g.pr > 0.01) { // a press: weight over one end of the board, the other end in the air
+      const e = g.pe, a = g.pr * (0.42 + 0.03 * Math.sin(g.t * 7)), back = -e * 0.36 * g.pr, s1 = Math.sin(a), c1 = Math.cos(a), rise = s1 * 0.6, foot = (f) => [f[0], f[1] + rise - f[2] * e * s1, f[2] * c1 + back], to = (v, y, z) => [v[0], v[1] + y, v[2] + e * z * g.pr + back]; // back: the end that is down stays over the shadow
+      pose = { ...pose, bl: [0, -e * s1, c1], bu: [0, c1, e * s1], bc: [0, 0.03 + rise, back], fl: foot(pose.fl), fr: foot(pose.fr), hip: to(pose.hip, rise * 0.35, 0.2), neck: to(pose.neck, rise * 0.3, 0.12), hl: to(pose.hl, 0.16 * g.pr, pose.hl[2] * e > 0 ? 0.14 : -0.06), hr: to(pose.hr, 0.16 * g.pr, pose.hr[2] * e > 0 ? 0.14 : -0.06) };
+    }
     if (bl < 1) pose = star ? lerpPose(heroPose(ch), pose, smooth(0, 1, bl)) : { ...STAND };
-    tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - (ch.goofy ? -0.1 : 0.1) * bl + 0.3 * (1 - bl) + p.lean * 0.35 + Math.sin(g.t * 27) * g.wob * 0.4, lean: p.lean + Math.sin(g.t * 21) * g.wob * 0.38, flip: p.flip + pitch + pop, com: 0.75 * clamp(up * 2, 0, 1), s: lerp((ch.size || 1) * (star ? 1 : 0.92), s, bl) };
+    tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - (ch.goofy ? -1 : 1) * (0.1 * bl + 0.6 * g.pr) + 0.3 * (1 - bl) + p.lean * 0.35 + Math.sin(g.t * 27) * g.wob * 0.4, lean: p.lean + Math.sin(g.t * 21) * g.wob * 0.38 + (Math.sin(g.t * 5.3) * 0.3 + Math.sin(g.t * 17) * 0.1) * g.dizzy, flip: p.flip + pitch + pop, com: 0.75 * clamp(up * 2, 0, 1), s: lerp((ch.size || 1) * (star ? 1 : 0.92), s, bl) };
   }
   if (o.tee) { pose = riding(TPOSE); tr.lean = 0; } pose.fly = bl * clamp(p.v / 30, 0, 1) + (1 - bl) * 0.2;
   const title = bl === 0, beat = title ? Math.floor(o.t * 12) / 12 : g.t, key = title ? [o.char, beat, cam.x.toFixed(4), cam.cx, cam.gy, cam.f, fb.w, fb.h, lightKey].join() : '';
@@ -2756,12 +2787,28 @@ function slipstream(cam, g, a) {
   }
   for (const s of [-1, 1]) for (let j = 0; j < 22; j++) { const f = (v) => at(s * (1.85 + v * 0.035 + Math.cos(v * 0.8 - g.t * 13) * 0.007 * v), 1.5 - v * 0.05 + Math.sin(v * 0.8 - g.t * 13) * 0.007 * v, -v * 0.07); line(f(j), f(j + 1), rgb(206, 236, 255), a * 0.7 * (1 - j / 22)); }
 }
+const STAR = ['...#...', '...#...', '.#####.', '#######', '.#####.', '..#.#..', '.#...#.'], SPARK = ['..#..', '.###.', '#####', '.###.', '..#..'];
+/** Cartoon stars circling a dizzy rider's head. The ones at the back pass behind it. */
+function dizzyStars(g, k, a) {
+  if (!shape) return; const down = g.p.wipe > 0; let top = 0, sum = 0, cnt = 0;
+  for (let y = 0; y < shape.H && (!cnt || y < top + (down ? 9 : 0.2) * k); y++) for (let x = 0; x < shape.W; x++) if (shape.px[y * shape.W + x]) { if (!cnt) top = y; sum += x; cnt++; } // the head is whatever is drawn highest; in a tumble they circle over the whole heap
+  if (!cnt) return; const hx = shape.ox + sum / cnt, hy = shape.oy + top + (down ? -0.06 : 0.1) * k, rx = 0.5 * k, ry = 0.15 * k, n = 5, ink = rgb(70, 36, 12);
+  const dot = (x, y, c) => { if (x >= 0 && y >= 0 && x < fb.w && y < fb.h) fb.px[y * fb.w + x] = c; }, solid = (x, y) => { if (!shape) return false; const u = x - shape.ox, v = y - shape.oy; return u >= 0 && v >= 0 && u < shape.W && v < shape.H && shape.px[v * shape.W + u] !== 0; };
+  for (let i = 0; i < n; i++) {
+    const at = (q) => [hx + Math.cos(q) * rx, hy + Math.sin(q) * ry + Math.sin(g.t * 6 + i) * 0.02 * k], q = g.t * 5.2 + i * 6.283 / n, back = Math.sin(q) < 0, [x, y] = at(q).map(Math.round), art = back ? SPARK : STAR, m = art.length >> 1, big = k > 62 ? 2 : 1;
+    for (let j = 1; j < 9; j++) { const [u, v] = at(q - j * 0.07).map(Math.round); if (!(back && solid(u, v))) paint(u, v, rgb(255, 226, 120), a * 0.6 * (1 - j / 9)); }
+    const each = (f) => art.forEach((row, v) => [...row].forEach((c, u) => { if (c === '#') for (let s = 0; s < big; s++) for (let t = 0; t < big; t++) f(x + (u - m) * big + s, y + (v - m) * big + t, v); }));
+    if (a < 0.2) continue; each((u, v) => { for (const [s, t] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!(back && solid(u + s, v + t))) dot(u + s, v + t, ink); });
+    each((u, v, row) => { if (!(back && solid(u, v))) dot(u, v, back ? rgb(226, 160, 40) : emit(row < 3 ? rgb(255, 248, 170) : rgb(255, 206, 52), 0.2)); });
+  }
+}
 /** Light from special skills, added after the scene is graded so it blazes at night. flash is off for reduced motion. */
 function skillLight(cam, g, flash) {
   const p = g.p, W = fb.w, H = fb.h, k = cam.f / (p.z - cam.z), X = cam.cx + (p.x - cam.x) * k, Y = cam.gy + (cam.y - p.y) * k, on = g.on > 0 && g.skill;
   if (on === 'show') { const a = smooth(0, 1, g.on); aura(X, Y - 0.8 * k, 2.1 * k, 2.1 * k, 56, 150, 255, (0.36 + 0.08 * Math.sin(g.t * 9)) * a); for (let i = 0; i < 7; i++) { const q = g.t * 2.2 + i * 0.9, x = X + Math.cos(q) * 1.25 * k | 0, y = Y - (0.8 + Math.sin(q * 1.3 + i) * 0.85) * k | 0, n = 2 + (Math.sin(g.t * 14 + i * 2) > 0 ? 2 : 0); for (let d = -n; d <= n; d++) { const c = Math.abs(d) < 2 ? rgb(236, 250, 255) : i % 2 ? rgb(40, 120, 236) : rgb(96, 190, 255); paint(x + d, y, c, a); paint(x, y + d, c, a); } } }
   if (on === 'angel') { const a = smooth(0, 0.5, g.on); aura(X, Y - 1.2 * k, 3 * k, 2.2 * k, 90, 180, 255, 0.2 * a); halo(X, Y - 1.4 * k, 2.3 * k, 1.1 * k, 60, 100, 140, 0.55 * a); slipstream(cam, g, a * smooth(4.4, 3.9, g.on)); }
   if (on === 'hug') { const a = smooth(0, 0.25, g.on); aura(X, Y - 0.8 * k, 2.2 * k, 2 * k, 44, 204, 70, (0.5 + 0.08 * Math.sin(g.t * 6)) * a); outline(shape, 4 + Math.round(Math.sin(g.t * 9)), [rgb(226, 255, 190), rgb(120, 246, 110), rgb(52, 214, 78)], a); for (let i = 0; i < 9; i++) { const q = g.t * 1.7 + i * 0.7, x = X + Math.cos(q) * (1.1 + 0.2 * Math.sin(i)) * k | 0, y = Y - (0.85 + Math.sin(q * 1.4 + i) * 0.8) * k | 0, c = i % 3 ? rgb(120, 196, 96) : rgb(206, 240, 150), s = Math.cos(q * 3) > 0 ? 1 : -1; for (let d = -2; d <= 2; d++) { paint(x + d, y + d * s, c, a); if (Math.abs(d) < 2) paint(x + d, y + d * s + 1, c, a * 0.8); } } } // leaves circling her
+  const dz = Math.max(g.dizzy && 0.35 + g.dizzy * 0.65, Math.min(1, g.stars)); if (dz > 0.02) dizzyStars(g, k, dz);
   if (g.frost > 0) frostEdges(g.frost * (0.96 + 0.04 * Math.sin(g.t * 2)));
   if (g.skill === 'kami') {
     const a = clamp((p.v * MPH - 102) / 98, 0, 1); if (on) aura(X, Y - 0.6 * k, (1.3 + a) * k, (1.3 + a) * k, 255, 76, 16, 0.26 + a * 0.12 + 0.06 * Math.sin(g.t * 31));
@@ -2905,7 +2952,7 @@ const { sha256, stretch } = m18;
 const { cloud, ask, refresh } = m19;
 const { input, bindInput, clearInput, holdTee, keyName } = m5;
 const { unlock, play, fx, volumes, ambience, suspend } = m7;
-const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, TREE_FACTS, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, cleanRate, trickWorth, SKILLS, canUse } = m4;
+const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, TREE_FACTS, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, SKILLS, canUse } = m4;
 const { buildSprites } = m20;
 const { CHARACTERS, setTexture } = m21;
 const { head, HEAD } = m22;
@@ -3075,7 +3122,7 @@ function titleUI() {
 
 const REPO = 'https://github.com/ben-bombs/ben-bombs.github.io';
 function openLink() { if (S.link) { const u = S.link; S.link = null; window.open(u, '_blank', 'noopener'); } }
-const LABEL = { fast: 'SPEED UP', slow: 'SLOW DOWN', left: 'GO LEFT', right: 'GO RIGHT', jump: 'JUMP', spinL: 'SPIN LEFT', spinR: 'SPIN RIGHT', front: 'NOLLIE / FRONTFLIP', back: 'OLLIE / BACKFLIP', skill: 'SPECIAL SKILL', dashL: 'BLINK LEFT', dashR: 'BLINK RIGHT' };
+const LABEL = { fast: 'SPEED UP', slow: 'SLOW DOWN', left: 'GO LEFT', right: 'GO RIGHT', jump: 'JUMP', spinL: 'SPIN LEFT', spinR: 'SPIN RIGHT', front: 'NOSE PRESS / FRONTFLIP', back: 'TAIL PRESS / BACKFLIP', skill: 'SPECIAL SKILL', dashL: 'BLINK LEFT', dashR: 'BLINK RIGHT' };
 function box(title, w, h) { const W = fb.w, H = fb.h; w = Math.min(W - 12, w); h = Math.min(H - 8, h); const x = Math.round((W - w) / 2), y = Math.round((H - h) / 2); tint(0, 0, W, H, rgb(6, 12, 34), 120); panel(x, y, w, h); text(title, W / 2, y + 12, GOLD, { k: 2, align: 0.5 }); return { x, y, w, h }; }
 function slider(b, y, label, key) {
   text(label, b.x + 16, y); const x = b.x + b.w - 148;
@@ -3248,7 +3295,7 @@ function draw() {
   const blend = S.mode === 'title' ? 0 : S.mode === 'intro' ? smooth(0.35, 2.1, t) : 1, pose = S.mode === 'title' ? 0 : S.mode === 'intro' ? smooth(0.75, 1.6, t) : 1;
   const cam = makeCam(blend, g), over = S.mode === 'over'; if (over) { cam.alt = 1; cam.sky = cam.gy = H * 0.4; cam.x += S.t * 0.4; } // results: drifting high above the clouds
   if (S.cardT) cam.x = lerp(cam.x, g.p.x + W * 0.49 * cam.back / cam.f, smooth(0, 1, S.cardT) * (1 - blend)); // stat card: look right until only the rider's right half is in frame
-  let sh = S.mode === 'intro' ? 7 * smooth(0, 0.1, t) * (1 - smooth(1.2, 3.2, t) * 0.8) : S.mode === 'buried' ? 8 * (1 - smooth(0.5, 2, t)) : S.mode === 'run' ? g.shake * 7 + Math.pow(clamp(1 - g.gap / 45, 0, 1), 2) * 3 + g.wob * 3 : S.mode === 'title' ? doll.rattle * 6 : 0;
+  let sh = S.mode === 'intro' ? 7 * smooth(0, 0.1, t) * (1 - smooth(1.2, 3.2, t) * 0.8) : S.mode === 'buried' ? 8 * (1 - smooth(0.5, 2, t)) : S.mode === 'run' ? g.shake * 7 + Math.pow(clamp(1 - g.gap / 45, 0, 1), 2) * 3 + g.wob * 3 + g.dizzy * 2.5 : S.mode === 'title' ? doll.rattle * 6 : 0;
   if (S.menu || !save.shake) sh = 0;
   cam.cx += (Math.random() - 0.5) * sh * 2; cam.gy += (Math.random() - 0.5) * sh * 2;
   setLight(g.p.z, S.t, S.mode === 'run' ? g.p.v : 2);
@@ -3319,7 +3366,7 @@ function loop(now) {
 }
 function boot() {
   const b0 = performance.now(); resize(); buildSprites(); buildVista(); buildSummit(); if (DEBUG) window.bootMs = performance.now() - b0; cv.focus(); refresh();
-  if (DEBUG) window.bb = { showcase, clips, portrait, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, TREE_FACTS, factLines, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, beats, SKILLS, sha256, stretch, fx, hold: false };
+  if (DEBUG) window.bb = { showcase, clips, portrait, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, TREE_FACTS, factLines, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, beats, SKILLS, sha256, stretch, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase });
