@@ -1278,6 +1278,11 @@ const STAND = {
   hl: [-0.36, 0.88, 0.03], hr: [0.46, 1.35, -0.08], fl: [-0.13, 0.1, 0], fr: [0.13, 0.1, 0], kl: [-0.1, 0, 1], kr: [0.1, 0, 1],
   bc: [0.585, 0.83, 0.02], bl: [0.05, 1, 0.04], bu: [-0.08, 0.04, -1],
 };
+/** Stat card: legs long and planted wide, toes out, chest up. flare widens the jacket hem to clear the thighs. */
+const POWER = {
+  ...STAND, hip: [0, 1.035, 0.01], neck: [0, 1.59, 0], hl: [-0.43, 0.98, 0.05], hr: [0.53, 1.42, -0.08], fl: [-0.31, 0.1, 0], fr: [0.31, 0.1, 0], kl: [-0.5, 0, 1], kr: [0.5, 0, 1],
+  bc: [0.67, 0.83, 0.02], splay: 0.45, flare: 1.24,
+};
 /** Riding stance. sw blends regular to switch, crouch 0..1, grab 0..1 reaches for the board. */
 function ridePose(crouch, grab, sw, wave = 0) {
   const psi = lerp(0.72, 2.42, sw), F = [Math.sin(psi), 0, Math.cos(psi)], R = [F[2], 0, -F[0]];
@@ -1314,7 +1319,7 @@ function rider(p, ch, skin = {}, hi = 1) {
   const m = { ...MAT, jacket: MAT.plaid, glove: MAT.leather, cuff: MAT.fleece, ...ch.skin, ...skin }, b = ch.bulk || 1, sg = hi > 1 ? 26 : 12;
   const F = [Math.sin(p.psi), 0, Math.cos(p.psi)], U = norm(sub(p.neck, p.hip));
   const R = norm(cross(U, F)), Z = cross(R, U), len = Math.hypot(...sub(p.neck, p.hip));
-  const ring = (t, rx, rz) => ({ c: add(p.hip, U, t * len), rx: rx * b, rz: rz * b, v: t * len, ur: 0.2 });
+  const hem = (t) => 1 + ((p.flare || 1) - 1) * smooth(0.25, -0.12, t), ring = (t, rx, rz) => ({ c: add(p.hip, U, t * len), rx: rx * b * hem(t), rz: rz * b * (0.4 + 0.6 * hem(t)), v: t * len, ur: 0.2 });
   const w = ch.shoulders || 1;
   if (ch.baggy) loft([ring(-0.42, 0.17, 0.13), ring(-0.42, 0.222, 0.17), ring(-0.3, 0.224, 0.172), ring(-0.22, 0.246, 0.19), ring(0.02, 0.228, 0.178), ring(0.3, 0.204, 0.158), ring(0.55, 0.206, 0.15), ring(0.76, 0.222 * w, 0.132), ring(0.88, 0.182 * w, 0.115), ring(0.96, 0.115, 0.092), ring(1.02, 0.068, 0.068)], R, Z, U, m.jacket, sg); // blouses out over the hem band
   else if (ch.long) loft([ring(-0.64, 0.18, 0.14), ring(-0.64, 0.25, 0.2), ring(-0.34, 0.24, 0.188), ring(-0.02, 0.212, 0.165), ring(0.25, 0.208, 0.155), ring(0.55, 0.224, 0.15), ring(0.76, 0.227, 0.134), ring(0.88, 0.187, 0.118), ring(0.96, 0.12, 0.095), ring(1.02, 0.07, 0.07)], R, Z, U, m.jacket, sg); // cinched waist, then down to mid-thigh
@@ -1322,7 +1327,7 @@ function rider(p, ch, skin = {}, hi = 1) {
   for (const [s, foot, pole] of [[-1, p.fl, p.kl], [1, p.fr, p.kr]]) {
     const h = add(add(p.hip, R, 0.095 * s), U, -0.05), ank = add(foot, [0, 0.12, 0]), k = joint(h, ank, 0.41, 0.4, pole);
     const lg = ch.baggy ? 1.14 : 1; tube(h, k, 0.115 * b * lg, 0.09 * b * lg, m.pants, sg >> 1 | 4); tube(k, ank, 0.092 * b * lg, 0.1 * b * lg, m.pants, sg >> 1 | 4);
-    const toe = p.bu[1] > 0.5 && !p.ski ? [ch.goofy ? -1 : 1, 0, 0] : F;
+    const toe = p.bu[1] > 0.5 && !p.ski ? [ch.goofy ? -1 : 1, 0, 0] : p.splay ? norm(add(F, R, s * p.splay)) : F;
     tube(add(foot, toe, -0.07), add(foot, toe, 0.12), 0.07, 0.055, m.boot, 8);
   }
   for (const [s, hand] of [[-1, p.hl], [1, p.hr]]) {
@@ -1378,7 +1383,7 @@ function rider(p, ch, skin = {}, hi = 1) {
   }
 }
 
-return { add, begin, tube, blob, ball, style, flush, solid, setTexture, MAT, CHARACTERS, STAND, ridePose, goofy, lerpPose, wings, rider };
+return { add, begin, tube, blob, ball, style, flush, solid, setTexture, MAT, CHARACTERS, STAND, POWER, ridePose, goofy, lerpPose, wings, rider };
 })();
 const m17 = (() => {
 const { fb, rgb, lerp, clamp, noiseTex, rng, bake } = m10;
@@ -1580,7 +1585,7 @@ const m20 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth, noiseTex, sprite, soft, rng } = m10;
 const { MPH, hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m16;
 const { SPR } = m17;
-const { begin, rider, flush, STAND, ridePose, lerpPose, goofy, style, wings, CHARACTERS } = m18;
+const { begin, rider, flush, STAND, POWER, ridePose, lerpPose, goofy, style, wings, CHARACTERS } = m18;
 const { text, textW, WHITE, GOLD, RED } = m11;
 
 const VIEW = 205, NS = 170;
@@ -1849,7 +1854,7 @@ function player(cam, g, o) {
 /** A rider turning on the spot, for the stat card. px is pixels per metre. */
 function showroom(ch, x, y, px, t) {
   soft(x, y, px * 0.72, px * 0.14, rgb(130, 176, 240), 120); style.plaid = 1.5; style.line = 1.8;
-  begin({ yaw: t, s: ch.size || 1 }); rider(STAND, ch, {}, 2);
+  begin({ yaw: t, s: ch.size || 1 }); rider(POWER, ch, {}, 2);
   flush({ ortho: true, x: 0, y: 0, z: -9, f: px, cx: x, gy: y }, { pix: px > 70 ? 2 : 1, flat: ch.unlocked ? 0 : rgb(5, 6, 10) });
 }
 
@@ -2056,7 +2061,7 @@ function statCard(bottom) {
   const pad = 12, lines = wrap(ch.unlocked ? ch.skill.text : 'KEEP BOMBING. THIS RIDER IS STILL WAXING THEIR BOARD.', Math.floor(((portrait ? w : w - 126) - pad * 2) / 8)), body = 34 + 4 * 16 + 8 + 15 + lines.length * 12 + 34;
   const h = portrait ? Math.min(bottom - top, body + 190) : Math.min(bottom - top, Math.max(body, 226)), x = Math.round(W - 8 - w + (1 - S.cardT) * (w + 20)), y = Math.round(top + (bottom - top - h) / 2), mh = portrait ? h - body : h - 70;
   panel(x, y, w, h);
-  const px = Math.min(mh / 1.95, (portrait ? w : 126) / 1.5), mx = portrait ? x + w / 2 : x + 66, my = portrait ? y + 30 + mh - 6 : y + h / 2 + px * 0.9 - 4; showroom(ch, mx, my, px, S.t * 0.9); if (!ch.unlocked) ['COMING', 'SOON!'].forEach((s, i) => text(s, mx, my - px * 1.05 + i * 18, S.deny > 0 ? RED : GOLD, { k: 2, align: 0.5 }));
+  const px = Math.min(mh / 2.05, (portrait ? w : 126) / 1.62), mx = portrait ? x + w / 2 : x + 66, my = portrait ? y + 30 + mh - 6 : y + h / 2 + px * 0.9 - 4; showroom(ch, mx, my, px, S.t * 0.9); if (!ch.unlocked) ['COMING', 'SOON!'].forEach((s, i) => text(s, mx, my - px * 1.05 + i * 18, S.deny > 0 ? RED : GOLD, { k: 2, align: 0.5 }));
   const sx = portrait ? x + pad : x + 126 + pad; let ty = y + 12; text(ch.name, portrait ? x + w / 2 : sx, ty, ch.unlocked ? GOLD : DIM, { k: 2, align: portrait ? 0.5 : 0 });
   ty += 24 + (portrait ? mh : 0); const bar = Math.min(11, Math.floor((x + w - pad - sx - 94) / 10));
   for (const [key, label] of [['top', 'TOP SPEED'], ['trick', 'TRICK SPEED'], ['turn', 'TURN SPEED'], ['jump', 'JUMP HEIGHT']]) {
