@@ -449,6 +449,10 @@ const level = (z) => stageOf(z) - 1 + 0.35 * ((Math.max(0, z) % STAGE) / STAGE);
 const halfW = (z) => lerp(20.5, 14.5, smooth(300, 22000, z)) + Math.sin(z * 0.006) * 2.5;
 const G = 15.5, PI = Math.PI;
 const MPH = 2.6; // speedometer scale
+const MILE = 1609.344, commas = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ',');
+const feet = (m, places = 0) => (places ? (m * 3.28084).toFixed(places) : commas(Math.floor(m * 3.28084))) + 'FT';
+const miles = (m) => { const v = m / MILE; return (v < 10 ? (Math.floor(v * 100) / 100).toFixed(2) : v < 1000 ? (Math.floor(v * 10) / 10).toFixed(1) : commas(Math.floor(v))) + 'MI'; };
+const trip = (m) => (m < MILE ? feet(m) : miles(m)); // feet up to a mile, then miles
 /** Rider stats run 1 to 10, and 5 is the standard rider. */
 const STAT = { top: (n) => (90 + n * 2) / MPH, trick: (n) => 0.75 + n * 0.05, turn: (n) => 0.75 + n * 0.05, jump: (n) => 0.8 + n * 0.04 };
 /** on: seconds a skill lasts. cd: cooldown after each use. fill: seconds of riding at 100 MPH from empty to full (tricks add more). cost: share of the charge one use takes. */
@@ -594,8 +598,8 @@ function trickName(flips, turns, sw, goofy = false, nollie = false) {
 
 /** Points for height alone, in metres above the snow below. Higher classes pay more per metre. */
 const airClass = (h) => (h < 3.5 ? ['LITTLE AIR', 3] : h < 8 ? ['MEDIUM AIR', 5] : ['BIG AIR', 8]);
-/** What a metre is worth: 1 point, plus half a point for every 400 m since the last wipeout, up to 3. (Steps of 400 never land on a stage change.) */
-const cleanRate = (m) => 1 + Math.min(4, Math.floor(m / 400)) * 0.5;
+/** What a metre is worth: 1 point, plus half a point for every quarter mile since the last wipeout, up to 3. */
+const cleanRate = (m) => 1 + Math.min(4, Math.floor(m / (MILE / 4))) * 0.5;
 /** Tricks are a bonus on top of the ride: so much per flip and per half turn, however many there are, up to a limit. */
 const trickWorth = (flips, halves) => Math.min(300, (flips * 80 + halves * 20) * (flips && halves ? 1.25 : 1));
 
@@ -617,7 +621,7 @@ function land(g) {
   const f = Math.abs(flips), sw = isSwitch(p.yaw0);
   if (p.peak >= 0.5) { // only landed jumps count, for points and for the record
     const h = Math.round(p.peak * 10) / 10, [name, rate] = airClass(h), a = Math.max(5, Math.round(h * rate / 5) * 5) * x2;
-    g.high = Math.max(g.high, h); g.score += a; say(g, `${name} ${h.toFixed(1)}M`, 0, a); charge(g, h < 3.5 ? 0.01 : h < 8 ? 0.05 : 0.1);
+    g.high = Math.max(g.high, h); g.score += a; say(g, `${name} ${feet(h, 1)}`, 0, a); charge(g, h < 3.5 ? 0.01 : h < 8 ? 0.05 : 0.1);
   }
   let pts = butter ? 0 : trickWorth(f, halves);
   if (pts) {
@@ -837,12 +841,12 @@ function tick(g, dt) {
   g.gap = Math.min(120, g.gap - (av - p.v) * dt);
   if (g.gap <= 0) { g.gap = 0; g.dead = true; }
   const step = Math.max(0, p.z - g.far); g.far += step;
-  if (p.wipe > 0) g.clean = 0; else { const was = cleanRate(g.clean); g.clean += step; g.score += step * (was - 1); const now = cleanRate(g.clean); if (now > was) { say(g, `${Math.floor(g.clean)}M CLEAN! METRES X${now}`, 0); fx('trick', 1); } }
+  if (p.wipe > 0) g.clean = 0; else { const was = cleanRate(g.clean); g.clean += step; g.score += step * (was - 1); const now = cleanRate(g.clean); if (now > was) { say(g, `${['1/4', '1/2', '3/4', '1'][now * 2 - 3]} MILE CLEAN! DISTANCE X${now}`, 0); fx('trick', 1); } }
   g.dist = Math.floor(d);
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, pressWorth, GIDDY, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, feet, miles, trip, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, pressWorth, GIDDY, tick, total };
 })();
 const m8 = (() => {
 const { fb, rgb, mix, emit, clamp, lerp, smooth, noiseTex, rng } = m3;
@@ -2442,7 +2446,7 @@ return { rear };
 const m25 = (() => {
 const { fb, ease, rgb, mix, emit, clamp, lerp, smooth, noiseTex, sprite, soft, rng } = m3;
 const { summit } = m2;
-const { MPH, hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m4;
+const { feet, MPH, hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m4;
 const { SPR } = m20;
 const { STAND, TPOSE, ridePose, lerpPose, goofy, wings, CHARACTERS } = m21;
 const { figure, put, heroPose, riding, known } = m23;
@@ -2929,7 +2933,7 @@ function avalanche(a, t) {
 /** Rear-view mirror: how close is it? */
 function mirror(x, y, w, h, g) {
   rear(x, y, w, h, g, [col(L.top), col(L.low)], (c) => rgb(LUT[c & 255], LUT[256 + ((c >> 8) & 255)], LUT[512 + ((c >> 16) & 255)]));
-  text(Math.ceil(g.gap) + 'M', x + w / 2, y + h + 5, g.gap < 28 ? RED : WHITE, { align: 0.5 });
+  text(feet(g.gap), x + w / 2, y + h + 5, g.gap < 28 ? RED : WHITE, { align: 0.5 });
 }
 
 return { LOOKS, setLight, lightInfo, grade, makeCam, sky, ground, keepGround, scene, speech, factLines, skillLight, snowfall, billows, avalanche, mirror };
@@ -2952,7 +2956,7 @@ const { sha256, stretch } = m18;
 const { cloud, ask, refresh } = m19;
 const { input, bindInput, clearInput, holdTee, keyName } = m5;
 const { unlock, play, fx, volumes, ambience, suspend } = m7;
-const { newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, TREE_FACTS, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, SKILLS, canUse } = m4;
+const { feet, miles, trip, newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, TREE_FACTS, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, SKILLS, canUse } = m4;
 const { buildSprites } = m20;
 const { CHARACTERS, setTexture } = m21;
 const { head, HEAD } = m22;
@@ -3130,7 +3134,7 @@ function slider(b, y, label, key) {
   for (let i = 0; i < 10; i++) rect(x + 12 + i * 10, y, 8, 7, i < save[key] ? rgb(255, 220 - i * 13, 50) : rgb(40, 60, 104));
   btn('>', x + 124, y, () => { save[key] = Math.min(10, save[key] + 1); volumes(); persist(); fx('blip'); }, { pad: 5 });
 }
-const tall = (m) => m.toFixed(1) + 'M';
+const tall = (m) => feet(m, 1);
 const ROWS = 8; // players in view at once; the rest scroll
 const scrollTo = (n, rows = S.list?.rows || ROWS) => { S.scroll = clamp(Math.round(n), 0, Math.max(0, save.scores.length - rows)); };
 /** Sets up scrolling for a list of players, with its bar at the right edge. */
@@ -3140,7 +3144,7 @@ function scroller(x, w, y, rows, dy) {
   rect(x + w - 6, y - 1, 3, h, rgb(36, 56, 100)); rect(x + w - 6, y - 1 + Math.round((h - k) * S.scroll / more), 3, k, rgb(150, 196, 255));
 }
 function scoreRows(x, w, y, dy) {
-  const cA = x + w - (save.scores.length > ROWS ? 12 : 10), cD = cA - (w < 320 ? 46 : 56), cS = cD - (w < 320 ? 62 : 74), cN = x + (w < 320 ? 28 : 32), top = (k) => Math.max(1e-9, ...save.scores.map((s) => s[k] || 0));
+  const cA = x + w - (save.scores.length > ROWS ? 12 : 10), cD = cA - (w < 320 ? 54 : 60), cS = cD - (w < 320 ? 54 : 70), cN = x + (w < 320 ? 28 : 32), top = (k) => Math.max(1e-9, ...save.scores.map((s) => s[k] || 0));
   if (!save.scores.length) text(cloud.state === 'busy' ? 'LOADING...' : cloud.state === 'off' ? "CAN'T REACH THE SCOREBOARD" : 'NO RUNS YET. GO BOMB IT!', x + w / 2, y + dy * 3, DIM, { align: 0.5 });
   text('NAME', cN, y, DIM); text('SCORE', cS, y, DIM, { align: 1 }); text('DIST', cD, y, DIM, { align: 1 }); text('AIR', cA, y, DIM, { align: 1 });
   rect(x + 10, y + 11, w - 20, 1, rgb(84, 116, 176)); y += 17;
@@ -3148,10 +3152,10 @@ function scoreRows(x, w, y, dy) {
   save.scores.forEach((s, i) => {
     if (i < S.scroll || i >= S.scroll + ROWS) return;
     const c = i === S.rank ? GOLD : i ? WHITE : [rgb(255, 244, 190), rgb(250, 196, 90)], Y = y + (i - S.scroll) * dy;
-    text(i + 1, cN - 8, Y, DIM, { align: 1 }); text(s.name, cN, Y, c); text(num(s.score), cS, Y, c, { align: 1 }); text(num(s.dist) + 'M', cD, Y, s.dist === top('dist') ? GOLD : DIM, { align: 1 });
+    text(i + 1, cN - 8, Y, DIM, { align: 1 }); text(s.name, cN, Y, c); text(num(s.score), cS, Y, c, { align: 1 }); text(miles(s.dist), cD, Y, s.dist === top('dist') ? GOLD : DIM, { align: 1 });
     text(s.air ? tall(s.air) : '-', cA, Y, s.air === top('air') ? GOLD : DIM, { align: 1 });
   });
-  [['tricks', 'BEST TRICKS', num], ['dist', 'LONGEST DISTANCE', (v) => num(v) + 'M'], ['air', 'HIGHEST JUMP', tall]].forEach(([k, label, f], i) => {
+  [['tricks', 'BEST TRICKS', num], ['dist', 'LONGEST DISTANCE', miles], ['air', 'HIGHEST JUMP', tall]].forEach(([k, label, f], i) => {
     const r = save.rec[k]; text(`${label}: ${r.v ? r.name + ' ' + f(r.v) : '-'}`, x + w / 2, y + dy * ROWS + 6 + i * 12, r.v ? GOLD : DIM, { align: 0.5 });
   });
   if (cloud.state === 'off' && save.scores.length) text('OFFLINE: THIS MAY BE OUT OF DATE', x + w / 2, y + dy * ROWS + 43, RED, { align: 0.5 });
@@ -3178,7 +3182,7 @@ function menuUI() {
     text('NO MOOSE WERE HARMED', W / 2, y + 40, DIM, { align: 0.5 });
   } else if (m === 'scores') {
     const b = box('SCOREBOARD', 340, 310); scoreRows(b.x, b.w, b.y + 38, 17);
-    text(`RUNS ${num(save.runs)}   TOTAL ${num(save.meters / 1000)}KM`, W / 2, b.y + b.h - 38, DIM, { align: 0.5 }); btn('BACK', W / 2 - 60, b.y + b.h - 20, () => openMenu('options')); btn('EDIT', W / 2 + 60, b.y + b.h - 20, askPassword);
+    text(`RUNS ${num(save.runs)}   TOTAL ${miles(save.meters)}`, W / 2, b.y + b.h - 38, DIM, { align: 0.5 }); btn('BACK', W / 2 - 60, b.y + b.h - 20, () => openMenu('options')); btn('EDIT', W / 2 + 60, b.y + b.h - 20, askPassword);
   } else if (m === 'lock') {
     const b = box('EDIT SCOREBOARD', 340, 236), y0 = b.y + 38; text(S.note || 'PASSWORD', W / 2, y0, S.note && S.note !== 'CHECKING...' ? RED : DIM, { align: 0.5 });
     rect(W / 2 - 124, y0 + 13, 248, 18, rgb(8, 16, 42)); for (let i = 0; i < S.pw.length; i++) rect(W / 2 - S.pw.length * 5 + i * 10 + 2, y0 + 19, 6, 6, rgb(255, 220, 90));
@@ -3223,7 +3227,7 @@ function gauge(x, y, dir, at) {
 function hud() {
   const g = S.g, W = fb.w, H = fb.h, a = smooth(2.2, 2.8, S.mode === 'intro' ? S.mt : 9); if (!a) return;
   text('SCORE', 8, 8, DIM); const mw = W < 400 ? 88 : 136, mh = W < 400 ? 36 : 48, pts = num(total(g)); text(pts, 8, 19, WHITE, { k: 12 + textW(pts) * 2 > (W - mw) / 2 ? 1 : 2 }); // long scores shrink to clear the mirror
-  const far = num(g.dist || 0) + 'M', rate = cleanRate(g.clean); text(far, 8, 40, GOLD); if (rate > 1) text('X' + rate, 14 + textW(far), 40, WHITE);
+  const far = trip(g.dist || 0), rate = cleanRate(g.clean); text(far, 8, 40, GOLD); if (rate > 1) text('X' + rate, 14 + textW(far), 40, WHITE);
   const left = MAX_WIPES - g.wipes, who = CHARACTERS[S.char].name;
   for (let i = 0; i < MAX_WIPES; i++) { // one head per wipeout left; the newest loss cracks and greys while the rider tumbles
     head(who, 8 + i * (HEAD + 4), 55, i < left ? -1 : i === left && g.p.wipe > 0 ? 1.5 - g.p.wipe : 9, left === 1 && i === 0 && Math.floor(g.t * 5) % 2 === 0);
@@ -3254,7 +3258,7 @@ function overUI() {
   const W = fb.w, g = S.g; const b = box(g.out ? 'WIPED OUT!' : 'BURIED!', 350, S.entering ? 330 : 344); let y = b.y + 36;
   text(num(total(g)), W / 2, y, WHITE, { k: 3, align: 0.5 }); y += 28;
   text(S.record ? 'NEW BEST!' : 'BEST ' + num(save.best), W / 2, y, S.record ? GOLD : DIM, { align: 0.5 }); y += 15;
-  text(`${num(g.dist)}M  ${input.touch ? '' : `${g.tricks} TRICK${g.tricks === 1 ? '' : 'S'}  `}${g.wipes} WIPEOUT${g.wipes === 1 ? '' : 'S'}`, W / 2, y, WHITE, { align: 0.5 }); y += 13;
+  text(`${trip(g.dist)}  ${input.touch ? '' : `${g.tricks} TRICK${g.tricks === 1 ? '' : 'S'}  `}${g.wipes} WIPEOUT${g.wipes === 1 ? '' : 'S'}`, W / 2, y, WHITE, { align: 0.5 }); y += 13;
   text(S.news.length ? 'NEW RECORD: ' + S.news.map((k) => ({ air: 'JUMP', dist: 'DISTANCE', tricks: 'TRICKS' }[k])).join(' + ') : `HIGHEST JUMP ${tall(g.high)}${input.touch ? '' : '  TRICK SCORE ' + num(g.trickPts)}`, W / 2, y, S.news.length ? GOLD : DIM, { align: 0.5 }); y += 16;
   if (S.entering && S.step !== 'name') {
     const pin = S.step === 'pin'; text(pin ? (S.taken ? 'ENTER THE PIN FOR ' : 'CHOOSE A 4-DIGIT PIN FOR ') + save.name : S.step === 'busy' ? 'CONNECTING...' : 'SCORE NOT SAVED', W / 2, y, GOLD, { align: 0.5 }); y += 15;
@@ -3372,7 +3376,7 @@ function loop(now) {
 }
 function boot() {
   const b0 = performance.now(); resize(); buildSprites(); buildVista(); buildSummit(); if (DEBUG) window.bootMs = performance.now() - b0; cv.focus(); refresh();
-  if (DEBUG) window.bb = { tabName, showcase, clips, portrait, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, TREE_FACTS, factLines, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, beats, SKILLS, sha256, stretch, fx, hold: false };
+  if (DEBUG) window.bb = { feet, miles, trip, tabName, showcase, clips, portrait, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, TREE_FACTS, factLines, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, feet, miles, trip, beats, SKILLS, sha256, stretch, fx, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase });
