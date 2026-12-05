@@ -423,10 +423,52 @@ function fx(name, k = 1, delay = 0) {
     case 'wobble': for (let i = 0; i < 9; i++) { osc('square', i % 2 ? 210 : 150, t + i * 0.12, 0.09, 0.14, sfx); hit(t + i * 0.12, 0.06, 0.25, 'bandpass', 900, sfx); } break;
     case 'key': osc('square', 980, t, 0.03, 0.05, sfx); break;
     case 'record': seq(['G4', 'B4', 'D5', 'G5', 'D5', 'G5'], 0.09); break;
+    case 'motor': // Kai's skill starts with the flare gun: a pop, then the hiss of it climbing
+      osc('sine', 160, t, 0.12, 0.7, sfx, { to: 60 }); hit(t, 0.08, 0.6, 'bandpass', 1800, sfx); hit(t + 0.03, 1.3, 0.3, 'bandpass', 900, sfx, 5200);
+      for (let i = 0; i < 9; i++) hit(t + 0.15 + Math.random() * 1.1, 0.02, 0.18, 'highpass', 4000, sfx); break; // crackle
+    case 'chute': hit(t, 0.35, 0.5 * k, 'lowpass', 700, sfx, 180); hit(t + 0.05, 0.2, 0.25 * k, 'bandpass', 1400, sfx, 600); break; // a canopy snapping open, far off
+    case 'thud': hit(t, 0.5, 0.7 * k, 'lowpass', 300, sfx, 60, crunchBuf); osc('sine', 70, t, 0.3, 0.5 * k, sfx, { to: 35 }); break;
+    case 'drive': { // getting in: the starter catches, the V8 barks and settles
+      for (let i = 0; i < 5; i++) osc('square', 190, t + i * 0.07, 0.05, 0.08, sfx, { to: 150, lp: 900 });
+      const s = t + 0.38; osc('sawtooth', 48, s, 0.9, 0.42, sfx, { to: 120, lp: 700 }); osc('square', 24, s, 0.9, 0.3, sfx, { to: 60, lp: 400 }); osc('sawtooth', 120, s + 0.5, 0.6, 0.3, sfx, { to: 58, lp: 600 });
+      hit(s, 0.25, 0.5, 'lowpass', 500, sfx, 120, crunchBuf); osc('sine', 1400, s + 0.1, 0.8, 0.04, sfx, { to: 2600 }); break;
+    }
+    case 'horn': for (const f of [410, 515]) osc('square', f, t, 0.36, 0.08, sfx, { lp: 1500, a: 0.01 }); break; // two notes, like most cars
+    case 'shift': osc('sawtooth', 90, t, 0.07, 0.18, sfx, { to: 55, lp: 800 }); hit(t, 0.06, 0.25, 'bandpass', 600, sfx); break; // a blat between gears
+    case 'slam': hit(t, 0.3, 0.75, 'lowpass', 2200, sfx, 200, crunchBuf); osc('square', 140, t, 0.15, 0.2, sfx, { to: 50 }); hit(t + 0.02, 0.18, 0.3, 'bandpass', 3200, sfx, 1800); break;
+    case 'wreck':
+      hit(t, 0.9, 1, 'lowpass', 2400, sfx, 90, crunchBuf); osc('sawtooth', 110, t, 0.5, 0.3, sfx, { to: 30, lp: 900 });
+      for (let i = 0; i < 10; i++) osc('triangle', 2400 + Math.random() * 2600, t + 0.08 + Math.random() * 0.5, 0.06, 0.06, sfx); // glass
+      for (const f of [410, 515]) osc('square', f, t + 0.25, 1.2, 0.05, sfx, { lp: 1200 }); break; // the horn stuck on for a moment
   }
 }
 
-return { unlock, volumes, play, suspend, ambience, fx };
+/** The V8 while Kai drives, and the C-130's drone while it is about. Kept running, and faded in and out. */
+let eng = null, prop = null;
+function voices() {
+  const g = (v = 0) => { const n = ac.createGain(); n.gain.value = v; return n; }, o = (type, f) => { const n = ac.createOscillator(); n.type = type; n.frequency.value = f; n.start(); return n; };
+  const out = g(), lp = ac.createBiquadFilter(), sh = ac.createWaveShaper(), am = g(0.7), lope = g(0.3);
+  lp.type = 'lowpass'; lp.Q.value = 3; sh.curve = Float32Array.from({ length: 1024 }, (_, i) => Math.round(Math.tanh((i / 512 - 1) * 2.6) * 48) / 48);
+  const a = o('sawtooth', 50), b = o('sawtooth', 50), sub = o('triangle', 25), lfo = o('square', 12), whine = o('sine', 2000), wg = g(), ga = g(0.45), gb = g(0.35), gs = g(0.7);
+  a.connect(ga).connect(am); b.connect(gb).connect(am); sub.connect(gs).connect(am); lfo.connect(lope).connect(am.gain); am.connect(sh).connect(lp).connect(out); whine.connect(wg).connect(out); out.connect(sfx);
+  eng = { out, lp, a, b, sub, lfo, whine, wg };
+  const pout = g(), plp = ac.createBiquadFilter(); plp.type = 'lowpass'; plp.frequency.value = 900; plp.connect(pout); pout.connect(sfx);
+  const props = [68, 69.3, 102, 34].map((f, i) => { const n = o(i === 3 ? 'square' : 'sawtooth', f), q = g([0.35, 0.35, 0.18, 0.25][i]); n.connect(q).connect(plp); return n; });
+  const tw = o('sine', 2150), twg = g(0.03); tw.connect(twg).connect(pout);
+  const air = ac.createBufferSource(), bf = ac.createBiquadFilter(), ag = g(0.5); air.buffer = noiseBuf; air.loop = true; bf.type = 'bandpass'; bf.frequency.value = 320; air.connect(bf).connect(ag).connect(pout); air.start();
+  prop = { out: pout, props, tw };
+}
+/** car: 0 or 1. rpm and load (0..1) for the engine. plane: 0..1 loudness, pitch: its Doppler shift, 1 standing still. */
+function motors(car, rpm = 800, load = 0, plane = 0, pitch = 1) {
+  if (!ac || ac.state !== 'running') return; if (!eng) voices(); const t = ac.currentTime, f = rpm / 15; // a V8 fires four times a turn
+  eng.out.gain.setTargetAtTime(car * (0.12 + 0.1 * load), t, 0.06);
+  for (const [n, m] of [[eng.a, 1], [eng.b, 1.012], [eng.sub, 0.5], [eng.lfo, 0.25]]) n.frequency.setTargetAtTime(f * m, t, 0.03);
+  eng.lp.frequency.setTargetAtTime(200 + f * 2.2 + load * 900, t, 0.05); eng.whine.frequency.setTargetAtTime(rpm * 0.55, t, 0.05); eng.wg.gain.setTargetAtTime(car * 0.02 * (rpm / 6500) * (0.4 + load), t, 0.08);
+  prop.out.gain.setTargetAtTime(plane * 0.5, t, 0.1);
+  [68, 69.3, 102, 34].forEach((v, i) => prop.props[i].frequency.setTargetAtTime(v * pitch, t, 0.1)); prop.tw.frequency.setTargetAtTime(2150 * pitch, t, 0.1);
+}
+
+return { unlock, volumes, play, suspend, ambience, fx, motors };
 })();
 const m4 = (() => {
 const { clamp, lerp, smooth, rng, rgb } = m3;
@@ -456,19 +498,19 @@ const trip = (m) => (m < MILE ? feet(m) : miles(m)); // feet up to a mile, then 
 /** Rider stats run 1 to 10, and 5 is the standard rider. */
 const STAT = { top: (n) => (90 + n * 2) / MPH, trick: (n) => 0.75 + n * 0.05, turn: (n) => 0.75 + n * 0.05, jump: (n) => 0.8 + n * 0.04 };
 /** on: seconds a skill lasts. cd: cooldown after each use. fill: seconds of riding at 100 MPH from empty to full (tricks add more). cost: share of the charge one use takes. */
-const SKILLS = { show: { on: 10, cd: 4, fill: 36, cost: 1 }, wave: { on: 0, cd: 4, fill: 32, cost: 1 }, blink: { on: 0, cd: 1.5, fill: 24, cost: 1 / 3 }, angel: { on: 4.5, cd: 4, fill: 32, cost: 1 }, kami: { on: 10, cd: 4, fill: 32, cost: 1 }, hug: { on: 10, cd: 4, fill: 34, cost: 1 } };
-const canUse = (g) => !g.on && !g.cd && g.charge >= SKILLS[g.skill].cost - 1e-6;
+const SKILLS = { show: { on: 10, cd: 4, fill: 36, cost: 1 }, wave: { on: 0, cd: 4, fill: 32, cost: 1 }, blink: { on: 0, cd: 1.5, fill: 24, cost: 1 / 3 }, angel: { on: 4.5, cd: 4, fill: 32, cost: 1 }, kami: { on: 10, cd: 4, fill: 32, cost: 1 }, hug: { on: 10, cd: 4, fill: 34, cost: 1 }, motor: { on: 0, cd: 4, fill: 33, cost: 1, rate: 2 / 3 } }; // rate: Kai's charges at two thirds the speed
+const canUse = (g) => !g.on && !g.cd && !g.motor && !g.car && g.charge >= SKILLS[g.skill].cost - 1e-6;
 /** Riding fills the charge slowly, landed tricks and air in chunks. Nothing charges while a skill is running or cooling down, except Jamay's, which holds several uses. */
 function charge(g, n) {
-  const def = SKILLS[g.skill]; if (!def || g.charge >= 1 || g.on > 0 || (g.cd > 0 && def.cost === 1)) return;
-  const had = Math.floor(g.charge / def.cost + 1e-6); g.charge = Math.min(1, g.charge + n); if (Math.floor(g.charge / def.cost + 1e-6) > had) fx('ready');
+  const def = SKILLS[g.skill]; if (!def || g.charge >= 1 || g.on > 0 || g.motor || g.car || (g.cd > 0 && def.cost === 1)) return;
+  const had = Math.floor(g.charge / def.cost + 1e-6); g.charge = Math.min(1, g.charge + n * (def.rate || 1)); if (Math.floor(g.charge / def.cost + 1e-6) > had) fx('ready');
 }
 const LIMIT = 200 / MPH; // KAMIKAZE: 100 to 200 MPH takes 9 of its 10 s of holding forward, each MPH slower to gain than the last
 const PUSH = (from) => (LIMIT - from) * (Math.exp(2) - 1) / 2 / 9, BLINK = 6.5, WAVE = 95, HUG = 15;
 const LINES = ['PIZZA!', 'MY BAD!', 'FRENCH FRIES!', 'HOW DO I STOP?', 'IS THIS GREEN?', 'ON YOUR LEFT! NO, RIGHT!', 'WHOOOA!', 'WHERE IS THE LODGE?', 'MY LEGS ARE BROCCOLI', 'I PAID 280 BUCKS FOR THIS', 'ARE THESE SKIS ON WRONG?',
   'I SAW THIS ON YOUTUBE', 'LESSONS ARE FOR COWARDS', 'IS SNOW ALWAYS THIS COLD?', 'DO MOOSE BITE?', 'BRAKES? WHAT BRAKES?', 'HOLD MY COCOA', 'WHICH WAY IS DOWN?', 'IS THAT CLOUD GETTING CLOSER?', 'I CAN TOTALLY DO A FLIP', 'WHO PUT A HILL HERE?', 'I THINK I AM A NATURAL', 'ARE WE IN FRANCE?', 'MOM, FILM THIS!'];
 const CRASHED = ['WHO PUT THAT THERE?', 'I MEANT TO DO THAT', 'THE TREE STARTED IT', 'DID ANYONE SEE THAT?', 'TELL MY SKIS I LOVE THEM', 'FIVE MORE MINUTES', 'IS MY HOT DOG OK?', 'SNOW TASTES LIKE SNOW', 'I LIVE HERE NOW', 'CAN I GET A REFUND?', '10 OUT OF 10 LANDING', 'WRONG PEDAL', 'I FOUND THE LODGE'];
-const CRASH_INTO = { tree: ['SORRY, SIR', 'NICE TREE', 'TREE 1, ME 0'], log: ['FLOOR IS LOG', 'THAT LOG CAME FAST'], fence: ['CAUGHT A BIG ONE', 'AM I A FISH NOW?'], moose: ['NICE HORSE', 'BIG DOG!'], wave: ['WAS THAT THUNDER?', 'MY EYEBROWS!', 'DO THAT AGAIN!'], skier: ['KEVIN?!', 'OH HI, STEVE', 'WE SHOULD EXCHANGE INFO'] };
+const CRASH_INTO = { tree: ['SORRY, SIR', 'NICE TREE', 'TREE 1, ME 0'], log: ['FLOOR IS LOG', 'THAT LOG CAME FAST'], fence: ['CAUGHT A BIG ONE', 'AM I A FISH NOW?'], moose: ['NICE HORSE', 'BIG DOG!'], wave: ['WAS THAT THUNDER?', 'MY EYEBROWS!', 'DO THAT AGAIN!'], skier: ['KEVIN?!', 'OH HI, STEVE', 'WE SHOULD EXCHANGE INFO'], car: ['NICE CAR!', 'WAS THAT A MUSTANG?', 'WHO GAVE HIM THE KEYS?!', 'I WANT ONE'] };
 const BACKWARDS = ['WHY IS IT GOING AWAY?', 'I CAN SEE MY CAR!', 'AM I WINNING?'], STOPPED = ['SELFIE TIME', 'IS THIS THE LINE?', 'JUST RESTING', 'ANYONE GOT WIFI?'];
 const ALL_LINES = ['OOF!', ...LINES, ...CRASHED, ...Object.values(CRASH_INTO).flat(), ...BACKWARDS, ...STOPPED];
 /** Brooke's. The trees on the slope are spruces. Keep these true. */
@@ -487,7 +529,7 @@ function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
   const g = {
     skill: who.skill?.id || '', on: 0, cd: 0, charge: 0, wob: 0, wobT: 0, press: null, pr: 0, pe: 1, spun: 0, dizzy: 0, stars: 0, wave: null, blink: null, slide: 0, trick: st('trick'), turn: st('turn'), jump: st('jump'),
     facts: !!who.facts, factIn: 15, words: null, hugs: 0, calm: 0, goofy: !!who.goofy, voice: who.voice || 1, oof: who.oof || 'grunt',
-    r: rng(seed), tr: rng(seed ^ 0x5bd1e995), lanes: [], grow: 0, t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), treeZ: 96, next: 330, path: 0, pathHold: 0,
+    r: rng(seed), tr: rng(seed ^ 0x5bd1e995), lanes: [], grow: 0, t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), trailC: new Uint8Array(2048), motor: null, car: null, carCam: 0, treeZ: 96, next: 330, path: 0, pathHold: 0,
     p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, peak: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, flew: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
     gap: 34, score: 0, far: 0, clean: 0, frost: 0, skiers: 0, chatty: 0, tricks: 0, trickPts: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
   };
@@ -548,7 +590,7 @@ function hasRoom(g, x, z, clear) {
   if (Math.min(Math.abs(x - m - a[1]), Math.abs(x - m - b[1])) < clear || (x - m - a[1]) * (x - m - b[1]) < 0) return false;
   for (const o of g.objs) {
     const d = z - o.z; if (d < -16 || d > 75 || o.type === 'tree') continue;
-    if (o.type === 'jump' ? d < o.l + 12 + o.size * 13 && Math.abs(x - o.x) < o.w / 2 + 1.6 : Math.abs(d) < 3 && Math.abs(x - o.x) < o.r + 1.3) return false;
+    if (o.type === 'jump' ? d < o.l + 12 + o.size * 13 && Math.abs(x - o.x) < o.w / 2 + 1.6 : o.type === 'car' ? Math.abs(d) < 6 && Math.abs(x - o.x) < 3.5 : Math.abs(d) < 3 && Math.abs(x - o.x) < o.r + 1.3) return false;
   }
   return true;
 }
@@ -629,7 +671,7 @@ function land(g) {
     pts = Math.round(pts * (1 + (g.combo - 1) * 0.1) / 5) * 5 * x2; g.score += pts; g.trickPts += pts; g.tricks++; g.bestTrick = Math.max(g.bestTrick, pts);
     say(g, trickName(flips, turns, sw, g.goofy, p.pop > 0) + (g.combo > 1 ? ' X' + g.combo : ''), 1, pts); fx('trick', f + halves); charge(g, f * 0.2 + halves * 0.06);
     p.v = Math.max(p.v, Math.min(g.vmax * 1.08, p.v + 3 + f * 2)); g.gap += 4 + f * 4;
-  } else if (p.airT > 1.1 && !input.touch && !p.flew) { const a = Math.round(p.airT * 2) * 5 * x2; g.score += a; g.trickPts += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); charge(g, 0.05); }
+  } else if (p.airT > 1.1 && !input.touch && !p.flew && !g.car) { const a = Math.round(p.airT * 2) * 5 * x2; g.score += a; g.trickPts += a; say(g, sw ? 'SWITCH MUTE GRAB' : 'INDY GRAB', 0, a); charge(g, 0.05); }
 }
 
 /** Up leans on the nose, down on the tail. It carries on through small hops while the key stays down, and only counts if it is let go without a crash. */
@@ -703,6 +745,49 @@ function useSkill(g, launch) {
   else if (g.skill === 'kami') say(g, 'KAMIKAZE!', 2);
   else if (g.skill === 'hug') { g.hugs = 0; say(g, 'TREE HUGGER!', 1); speak(g, any(HELLO)); }
   else if (g.skill === 'angel') { if (!p.air) launch(9, 'launch'); p.flew = true; say(g, 'SNOW ANGEL!', 1); }
+  else if (g.skill === 'motor') { g.motor = { t: 0, x0: p.x, y0: p.y, trail: [], fl: null, plane: null, crate: null, open: 0, landed: false }; say(g, 'MOTORHEAD!', 1); }
+}
+const PLANE_V = 85, ALT = 14, CAR_TOP = 135 / MPH; // plane speed over the snow, its height, and the car's top speed
+/** Where the open lane runs at z. */
+function laneAt(g, z) { let path = g.path; for (const [lz, q] of g.lanes) { if (lz > z) break; path = q; } return mid(z) + path; }
+function motorhead(g, dt) {
+  const m = g.motor, p = g.p; if (!m) return; m.t += dt; const t = m.t;
+  const s = smooth(0, 1.3, t); m.fl = { x: m.x0 + 9 * s, y: lerp(m.y0 + 1.4, hill(p.z) + 23, Math.sqrt(s)) - Math.max(0, t - 1.3) * 0.3, zr: lerp(0.6, 140, s), a: 1 - smooth(13, 17, t) }; // rises ahead of him, then hangs, drifting down
+  if (t < 1.4) { m.trail.push({ x: m.fl.x, y: m.fl.y, zr: m.fl.zr, t }); if (m.trail.length > 40) m.trail.shift(); }
+  if (t > 1.2 && !m.plane && !m.dropped) m.plane = { x: m.x0 - 2, y: hill(p.z) + ALT, z: p.z - 80 };
+  const q = m.plane;
+  if (q) {
+    q.z += PLANE_V * dt; const rel = q.z - p.z;
+    if (Math.abs(rel) < 30) g.shake = Math.max(g.shake, 0.3 * (1 - Math.abs(rel) / 30)); // a little rumble as it goes over
+    if (rel > 80) m.open = Math.min(1, m.open + dt * 0.8);
+    if (rel > 135 && !m.dropped) { m.dropped = true; const zl = q.z + 300; m.crate = { x: q.x, y: q.y - 1.6, z: q.z - 11, vz: PLANE_V * 0.95, vy: 0, t: 0, chute: 0, tx: laneAt(g, zl) }; }
+    if (rel > 700) m.plane = null;
+  }
+  const c = m.crate;
+  if (c) {
+    c.t += dt; const open = c.t > 0.7;
+    if (open && !c.chute) fx('chute', 0.4); if (open) c.chute = Math.min(1, c.chute + dt * 1.6);
+    c.vy = open ? lerp(c.vy, -3.2, 1 - Math.exp(-2.5 * dt)) : c.vy - 9.8 * dt; c.vz = lerp(c.vz, open ? 36 : c.vz, 1 - Math.exp(-0.9 * dt));
+    c.y += c.vy * dt; c.z += c.vz * dt; c.x += (c.tx - c.x) * Math.min(1, dt * 0.7);
+    if (c.y <= hill(c.z) + 0.1) { // down: clear a space on the lane, away from any kicker, and leave the car there
+      let z = c.z; for (const o of g.objs) if (o.type === 'jump' && z > o.z - 14 && z < o.z + o.l + 16) z = o.z + o.l + 16;
+      const x = laneAt(g, z); g.objs = g.objs.filter((o) => o.type === 'jump' || Math.abs(o.z - z) > 10 || Math.abs(o.x - x) > 6);
+      g.objs.push({ type: 'car', x, z, r: 1, h: 1.4 }); m.crate = null; m.landed = true; fx('thud', 0.25); say(g, 'GRAB THE CAR!', 1);
+    }
+  }
+}
+/** Kai gets in. */
+function getIn(g, o) {
+  const p = g.p; o.gone = true; g.motor = null; g.car = { t: 0, thr: 0 }; p.yaw = p.yawT = p.yaw0 = 0; p.flip = p.flipT = 0; p.gSpin = 0; g.press = null; g.pr = 0; g.spun = g.dizzy = 0; p.safe = 0;
+  g.msgs = g.msgs.filter((q) => !q.live); p.v = Math.max(p.v, 22); say(g, 'MOTORHEAD!', 2); fx('drive'); burst(g, p.x, p.y + 0.5, p.z, 20, 7, 3);
+}
+/** The car ploughs through anything that is not a tree. */
+function slam(g, o) {
+  const p = g.p, side = Math.sign(o.x - p.x) || 1, pts = { log: 20, skier: 60, moose: 80, fence: 30 }[o.type] || 10; o.hit = true; g.shake = Math.max(g.shake, 0.35); fx('slam');
+  if (o.type === 'skier') { if (o.down === undefined) bonk(g, o, 'car'); o.fling = side * 18; o.v = Math.min(o.v, 8); fx('oof', 0.9); }
+  else if (o.type === 'moose') { o.v = side * 18; o.bolt = true; fx('bellow', 0.8); }
+  else { o.gone = true; burst(g, o.x, hill(o.z) + 0.8, o.z, 10, 9, 6); burst(g, o.x, hill(o.z) + 0.8, o.z, 7, 9, 6, o.type === 'log' ? rgb(130, 88, 54) : rgb(60, 64, 74)); }
+  g.score += pts; say(g, 'SLAMMED A ' + o.type.toUpperCase(), 0, pts);
 }
 function skills(g, dt) {
   const p = g.p, def = SKILLS[g.skill]; if (!def) return;
@@ -753,7 +838,9 @@ function tick(g, dt) {
   let steer = clamp((held('right') ? 1 : 0) - (held('left') ? 1 : 0) + input.steer, -1, 1), thr = clamp((held('fast') ? 1 : 0) - (held('slow') ? 1 : 0) + input.throttle, -1, 1);
   if (input.touch && !thr) thr = 0.45; // no W key on a phone, so cruise a little faster
   g.steer = steer;
-  const spin = (held('spinR') ? 1 : 0) - (held('spinL') ? 1 : 0), flipKey = (held('front') ? 1 : 0) - (held('back') ? 1 : 0);
+  const car = !!g.car, spin = car ? 0 : (held('spinR') ? 1 : 0) - (held('spinL') ? 1 : 0), flipKey = car ? 0 : (held('front') ? 1 : 0) - (held('back') ? 1 : 0); // no tricks in a car
+  if (car) { g.car.t += dt; g.car.thr = thr; if (input.jump > 0) { input.jump = 0; fx('horn'); } } // the jump key is the horn
+  g.carCam = lerp(g.carCam, car && p.wipe <= 0 ? 1 : 0, 1 - Math.exp(-2.5 * dt));
   if (!flipKey) p.flipLock = false;
   const flip = p.air && !p.flipLock ? flipKey : 0; // a key already held for a press must be released before it can flip
   input.jump = Math.max(0, input.jump - dt);
@@ -766,7 +853,8 @@ function tick(g, dt) {
     if (p.wipe <= 0) { p.wipe = 0; p.safe = 1.7; p.yaw = p.yawT = 0; p.flip = p.flipT = 0; p.v = 9; p.vy = 0; }
   } else if (!p.air) {
     const wild = using(g, 'kami') || g.wobT > 0, cruise = lerp(24, 31, smooth(0, 7000, d)), tgt = thr >= 0 ? lerp(cruise, vmax, thr) : lerp(cruise, vmin, -thr);
-    if (wild && p.v > vmax - 0.3 && thr > 0.6) p.v = Math.min(LIMIT, p.v + PUSH(vmax) * Math.exp(-2 * Math.max(0, p.v - vmax) / (LIMIT - vmax)) * dt);
+    if (car) { const top = thr >= 0 ? lerp(cruise * 1.25, CAR_TOP, thr) : lerp(cruise, vmin, -thr); p.v += clamp(top - p.v, -16 * dt, (thr > 0.6 ? 15 : 9) * dt); }
+    else if (wild && p.v > vmax - 0.3 && thr > 0.6) p.v = Math.min(LIMIT, p.v + PUSH(vmax) * Math.exp(-2 * Math.max(0, p.v - vmax) / (LIMIT - vmax)) * dt);
     else if (p.v > vmax && wild) p.v = Math.max(vmax, p.v - (thr < -0.3 ? 14 : 5) * dt);
     else p.v += clamp(tgt - p.v, -14 * dt, (thr > 0.6 ? 17 : p.v < 16 ? 11 : 7) * dt) - Math.abs(steer) * dt * 1.1;
   }
@@ -785,7 +873,7 @@ function tick(g, dt) {
     else if (input.jump > 0 && p.wipe <= 0) { if (ramp) { p.y = floor; launch(ramp.vy * (0.5 + 0.5 * (p.z - ramp.z) / ramp.l) + 2.2, 'launch'); } else launch(6.7, 'jump'); }
     else p.y = floor;
   }
-  const yaw0 = p.yaw, flat = !p.air; useSkill(g, launch); skills(g, dt);
+  const yaw0 = p.yaw, flat = !p.air; useSkill(g, launch); skills(g, dt); motorhead(g, dt);
   g.ramp = p.air ? null : ramp;
   if (p.air) {
     p.airT += dt; p.vy -= G * dt;
@@ -807,8 +895,9 @@ function tick(g, dt) {
   p.grab = lerp(p.grab, !input.touch && p.air && !p.flew && p.airT > 0.25 && p.vy + fall > -8 ? 1 : 0, 1 - Math.exp(-8 * dt));
   p.lean = lerp(p.lean, p.air ? steer * 0.15 : clamp((p.vx - g.wind * 1.6) / 26, -0.75, 0.75), 1 - Math.exp(-10 * dt));
   if (!p.air) {
-    const i = Math.floor(p.z * 5); for (let k = g.lastT ?? i; k <= i; k++) { g.trail[k & 2047] = p.x; g.trailW[k & 2047] = 0.1 + Math.abs(p.lean) * 0.25 + Math.abs(Math.sin(p.yaw)) * 0.6 + (p.wipe > 0 ? 0.5 : 0); } g.lastT = i + 1;
-    if (Math.random() < dt * (8 + Math.abs(p.vx) * 8)) burst(g, p.x - Math.sign(p.vx) * 0.2, p.y, p.z - 0.4, 1, 3 + Math.abs(p.vx) * 0.3, 1 + Math.abs(p.vx) * 0.16);
+    const i = Math.floor(p.z * 5), tyres = car && p.wipe <= 0; for (let k = g.lastT ?? i; k <= i; k++) { g.trail[k & 2047] = p.x; g.trailW[k & 2047] = 0.1 + Math.abs(p.lean) * 0.25 + Math.abs(Math.sin(p.yaw)) * 0.6 + (p.wipe > 0 ? 0.5 : 0); g.trailC[k & 2047] = tyres ? 1 : 0; } g.lastT = i + 1;
+    if (tyres) { if (Math.random() < dt * (10 + p.v * 0.8)) burst(g, p.x + (Math.random() < 0.5 ? -0.82 : 0.82), p.y + 0.1, p.z - 1.5, 1, 3 + Math.abs(p.vx) * 0.3, 1.2 + p.v * 0.03); } // snow thrown up by the back wheels
+    else if (Math.random() < dt * (8 + Math.abs(p.vx) * 8)) burst(g, p.x - Math.sign(p.vx) * 0.2, p.y, p.z - 0.4, 1, 3 + Math.abs(p.vx) * 0.3, 1 + Math.abs(p.vx) * 0.16);
   } else { const i = Math.floor(p.z * 5); for (let k = g.lastT ?? i; k <= i; k++) g.trail[k & 2047] = NaN; g.lastT = i + 1; }
 
   chat(g, dt);
@@ -816,10 +905,18 @@ function tick(g, dt) {
     if (o.type === 'skier') skiing(g, o, dt);
     if (g.skill === 'hug' && o.type === 'tree') makeWay(g, o, dt);
     if (o.type === 'moose') { o.x += o.v * dt; o.ph += dt * Math.abs(o.v) * 2.2; if (!o.bolt && (o.x - mid(o.z)) * Math.sign(o.v) > halfW(o.z) - 1) o.v *= -1; if (!o.snd && o.z - p.z < 55) { o.snd = 1; fx('moose'); } }
-    if (o.type === 'jump' || o.done || o.z > p.z) continue;
+    const front = car ? 2.3 : 0; // a car meets things with its front bumper
+    if (o.type === 'jump' || o.done || o.z > p.z + front) continue;
     o.done = true; // the rider has just crossed this obstacle's line
-    if (p.z - o.z > 3) continue;
-    const dx = Math.abs(p.x - o.x) - o.r - 0.22, over = p.y - hill(o.z);
+    if (o.type === 'car') { if (o.wreck || !g.motor) continue; if (Math.abs(p.x - o.x) < 1.45 && p.y - hill(o.z) < 2.4 && p.wipe <= 0) getIn(g, o); else { say(g, 'MISSED THE CAR!', 2); fx('deny'); g.motor = null; g.cd = SKILLS.motor.cd; } continue; }
+    if (p.z + front - o.z > 3) continue;
+    const dx = Math.abs(p.x - o.x) - o.r - (car ? 0.95 : 0.22), over = p.y - hill(o.z);
+    if (car && p.wipe <= 0 && dx < 0 && over < o.h) {
+      if (o.type !== 'tree') { slam(g, o); continue; }
+      const yaw = Math.atan2(p.vx, Math.max(8, p.v)) * 0.9 + (Math.sign(o.x - p.x) || 1) * 0.35;
+      if (wipeout(g, 'WRECKED THE CAR')) { g.objs.push({ type: 'car', wreck: true, done: true, x: p.x, z: Math.min(p.z, o.z - 2.5), r: 1, h: 1.4, yaw, at: g.t }); g.car = null; g.cd = SKILLS.motor.cd; fx('wreck'); }
+      continue;
+    }
     if (o.type === 'tree' && hugging(g) && p.wipe <= 0) { // nothing to hit: it has already moved
       if (dx < 0.85 && over < o.h) { g.score += HUG; say(g, 'TREE HUG' + (++g.hugs > 1 ? ' X' + g.hugs : ''), 0, HUG); fx('hugged', Math.min(g.hugs, 12)); for (let i = 0; i < 4; i++) burst(g, o.x + o.side * 0.8, hill(o.z) + 0.8 + i * 0.9, o.z + 1, 4, 4, 3, i % 2 ? any(LEAF) : 0); for (const q of g.parts) if (!q.t && q.c) q.r = Math.min(q.r, 0.07); }
       continue;
@@ -846,7 +943,7 @@ function tick(g, dt) {
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, feet, miles, trip, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, pressWorth, GIDDY, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, feet, miles, trip, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, pressWorth, GIDDY, PLANE_V, tick, total };
 })();
 const m8 = (() => {
 const { fb, rgb, mix, emit, clamp, lerp, smooth, noiseTex, rng } = m3;
@@ -1704,7 +1801,7 @@ const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', chinStrap: tru
     skin: BROOKE, facts: true,
     stats: { top: 6, trick: 4, turn: 8, jump: 7 }, skill: { id: 'hug', name: 'TREE HUGGER', text: 'FOR 10 SECONDS TREES BEND OUT OF HER WAY, AND EVERY ONE SHE BRUSHES PAST IS WORTH 15 POINTS.' } },
   { name: 'KAI', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1.22, skin: KAI, size: 0.84, bulk: 0.98, straightSleeves: 0.096, hood: 1.15,
-    stats: { top: 6, trick: 6, turn: 7, jump: 6 }, skill: { id: '', name: 'SKILL COMING SOON', text: 'KAI IS STILL WORKING ON HIS SPECIAL SKILL. FOR NOW HE IS JUST GOOD AT A BIT OF EVERYTHING.' } },
+    stats: { top: 6, trick: 6, turn: 7, jump: 6 }, skill: { id: 'motor', name: 'MOTORHEAD', text: 'FIRES A FLARE AND A PLANE DROPS A CAR UP AHEAD. CATCH IT AND DRIVE THROUGH ANYTHING BUT TREES. A CRASH COSTS A LIFE. CHARGES SLOWLY.' } },
   ...['mohawk', 'cowboy', 'bunny', 'horns', 'afro', 'cap'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [0.92, 1.08, 0.94, 1.16, 1, 1.05][i] }))];
 
 /** Two-bone IK: elbow/knee position bending toward pole. */
@@ -2323,6 +2420,8 @@ function figure(cam, ch, at, pose, t, light, { wind = 0, more = null, dark = fal
   begin(at); if (HERO[ch.name]) hero(ch, t, pose); else rider(pose, ch, {}, 2); if (more) more(); lod = 1; flap = 0;
   const a = paint(1, 1, light.rim, dark, { cam, side: light.side, shine: light.shine, halo: false }); return a;
 }
+/** Any other mesh, painted the same way as the riders: build() adds its parts, in metres, around the point and turn given by at. */
+function thing(cam, at, build, light) { lod = 1; flap = 0; style.grain = 0.2; begin(at); build(); return paint(1, 1, light.rim, false, { cam, side: light.side, shine: light.shine, halo: false }); }
 const put = (a, alpha = 1, clipY = fb.h) => { if (a) blit(a, 0, 0, 1, alpha * 256 | 0, clipY); };
 
 /** The stage: a glow behind the rider, a turntable with lights round its edge, and sparks drifting up. */
@@ -2371,7 +2470,7 @@ function showcase(ch, x, y, f, yaw, t = 0, { down = 0, white = false, sway = 0 }
   stage(x, y, f, t, glow, false); blit(a, x, y - 2, 2); stage(x, y, f, t, glow, true);
 }
 
-return { known, heroPose, riding, figure, put, portrait, clips, showcase };
+return { known, heroPose, riding, figure, thing, put, portrait, clips, showcase };
 })();
 const m28 = (() => {
 
@@ -2459,6 +2558,135 @@ function makePost(cv) {
 return { makePost };
 })();
 const m30 = (() => {
+const { sheet, loft, tube, blob, ball, add, sub, cross, dot, norm, solid, mesh } = m25;
+const { lerp, smooth } = m3;
+
+const out = mesh().out, set = (r, g, b) => { out[0] = r; out[1] = g; out[2] = b; };
+const flat = (r, g, b, extra) => ({ spec: 0, f: solid(r, g, b, 0).f, ...extra });
+const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
+
+/** A surface from F(a, b) -> { p, c }, a and b in 0..1, c a point inside it. Normals come from the neighbours and face away from c. uv(a, b, p) picks the material's u and v. */
+function surf(F, na, nb, mat, uv, ends = null) {
+  const e = 2e-3, P = (a, b) => F(Math.min(1, Math.max(0, a)), Math.min(1, Math.max(0, b))).p;
+  sheet((a, b) => {
+    const { p, c } = F(a, b), x = cross(sub(P(a + e, b), P(a - e, b)), sub(P(a, b + e), P(a, b - e))); let n = norm(x);
+    if (ends && (a < 0.05 || a > 0.95)) n = norm(add(n, ends[a < 0.5 ? 0 : 1], 8)); // where a surface closes to a line, it faces along its length
+    if (dot(n, sub(p, c)) < 0) n = [-n[0], -n[1], -n[2]];
+    const [u, v] = uv(a, b, p); return { p, n, u, v };
+  }, na, nb, mat);
+}
+/** A box from its centre and three half sizes, along axes A, B, C. */
+function box(c, A, B, C, ha, hb, hc, mat) {
+  for (const [d, e1, e2, hd, h1, h2] of [[A, B, C, ha, hb, hc], [B, C, A, hb, hc, ha], [C, A, B, hc, ha, hb]]) for (const s of [-1, 1]) {
+    const f = add(c, d, s * hd), n = d.map((q) => q * s);
+    sheet((i, j) => ({ p: add(add(f, e1, (i * 2 - 1) * h1), e2, (j * 2 - 1) * h2), n, u: i, v: j }), 1, 1, mat);
+  }
+}
+const REAR = -2.4, NOSE = 2.42, AXLE = 1.37, TRACK = 0.82, WHEEL = 0.35;
+const topY = (z) => 0.97 + 0.03 * smooth(-2.4, -2.2, z) - 0.19 * smooth(1.0, 2.45, z);
+const botY = (z) => { let b = 0.24 + 0.03 * smooth(2, 2.42, z); for (const w of [-AXLE, AXLE]) { const d = Math.abs(z - w); if (d < 0.44) b = Math.max(b, 0.36 + Math.sqrt(0.44 * 0.44 - d * d)); } return b; }; // the wheel arches
+const bell = (z, c, w) => Math.exp(-(((z - c) / w) ** 2));
+const sideW = (z) => 0.93 + 0.045 * bell(z, -1.3, 0.62) + 0.02 * bell(z, AXLE, 0.5) - 0.03 * bell(z, -0.05, 0.5) - 0.05 * smooth(-1.8, -2.4, z) - 0.09 * smooth(1.6, 2.42, z); // haunches over the back wheels
+const pow = (x, k) => Math.sign(x) * Math.abs(x) ** k;
+function lower(a, b) {
+  const q = 0.5 - 0.5 * Math.cos(Math.PI * a), z = lerp(REAR, NOSE, q), e = 2 * q - 1, k = e < 0 ? 12 : 6, end = Math.max(0, 1 - Math.abs(e) ** k) ** (1 / k); // the ends close up quickly: a flat tail and a rounder nose
+  const top = topY(z), bot = botY(z), t = b * 2 * Math.PI, c = [0, (top + bot) / 2, z];
+  return { p: [sideW(z) * end * pow(Math.cos(t), 0.4), c[1] + (top - bot) / 2 * pow(Math.sin(t), 0.4), z], c };
+}
+const CAB0 = -1.78, CAB1 = 1.0, BELT = 0.955;
+const roofY = (z) => BELT + 0.45 * smooth(CAB0, -0.45, z) ** 0.75 * (1 - smooth(0.12, CAB1, z)) ** 0.85; // fastback: a long low slope behind, a raked windscreen in front
+function cabin(a, b) {
+  const z = lerp(CAB0, CAB1, a), th = Math.PI * (1 - b), h = Math.abs(Math.sin(th)) ** 0.6, w = 0.83 - 0.12 * smooth(0.4, 1, z) - 0.1 * smooth(-1, CAB0, z);
+  return { p: [w * pow(Math.cos(th), 0.7) * lerp(1, 0.74, h), BELT + (roofY(z) - BELT) * h, z], c: [0, BELT, z] };
+}
+
+let spin = 0, kai = false, brake = false;
+const WHITE = [240, 242, 246];
+const paint = { spec: 70, f: (u, v) => (v < 0.31 && u > REAR + 0.02 ? set(22, 22, 26) : set(...WHITE)) }; // black side skirts
+const glass = { spec: 90, f: (u, v) => {
+  const rear = v < -0.58 && v > -1.66 && Math.abs(u - 0.5) < 0.33, side = v > -1.2 && v < 0.5 && (v > -0.95 ? Math.abs(u - 0.5) > 0.3 : Math.abs(u - 0.5) > 0.38), front = v > 0.3 && Math.abs(u - 0.5) < 0.42;
+  if (rear && v > -0.625 && Math.abs(u - 0.5) < 0.11) return set(230, 30, 36); // third brake light
+  if (kai && rear && ((u - 0.36) / 0.085) ** 2 + ((v + 0.83) / 0.2) ** 2 < 1) return v > -0.78 && u < 0.36 ? set(206, 232, 255) : set(140, 190, 238); // the back of Kai's helmet through the glass
+  if (rear || side || front) set(30, 34, 44); else set(...WHITE);
+} };
+const BLACK = flat(20, 20, 24), CARBON = { spec: 40, f: (u, v) => { const k = (Math.floor(u * 40) + Math.floor(v * 40)) & 1 ? 1 : 0.8; set(30 * k, 31 * k, 36 * k); } };
+const TIRE = flat(24, 24, 27), RIM = { spec: 30, f: (u, v) => (v > 0.85 ? set(46, 46, 52) : Math.cos((u + spin) * 5) > 0.25 ? set(58, 60, 66) : set(12, 12, 15)) };
+const TAIL = () => (brake ? flat(255, 60, 60, { glow: true, line: false }) : flat(226, 28, 38, { glow: true, line: false }));
+const DRL = flat(250, 252, 255, { glow: true, line: false }), TIP = flat(70, 72, 78, { spec: 80 }), REFLECT = flat(170, 24, 28, { line: false }), CHROME = flat(150, 154, 164, { spec: 120, line: false });
+
+function wheel(cx, cz) {
+  const s = Math.sign(cx), W = (dx, r, v) => ({ c: [cx + s * dx, WHEEL, cz], rx: r, rz: r, v, ur: 1 });
+  loft([W(-0.135, 0.2, 0), W(-0.135, 0.33, 0.1), W(-0.12, WHEEL, 0.2), W(0.12, WHEEL, 0.3), W(0.135, 0.33, 0.4), W(0.135, 0.27, 0.5)], Y, Z, [s, 0, 0], TIRE, 16);
+  loft([W(0.13, 0.27, 0), W(0.11, 0.2, 0.5), W(0.1, 0.05, 0.9), W(0.1, 0.001, 1)], Y, Z, [s, 0, 0], RIM, 16);
+}
+/**
+ * The car. o.spin turns the wheels, in radians; o.kai puts him at the wheel, o.brake lights the tail lights,
+ * o.flare lays a lit road flare in the snow beside it.
+ */
+function mustang(o = {}) {
+  spin = o.spin || 0; kai = !!o.kai; brake = !!o.brake;
+  surf(lower, 44, 26, paint, (a, b, p) => [p[2], p[1]], [[0, 0, -1], [0, 0, 1]]);
+  surf(cabin, 26, 16, glass, (a, b, p) => [b, p[2]]);
+  for (const x of [-TRACK, TRACK]) for (const z of [-AXLE, AXLE]) wheel(x, z);
+  const tail = TAIL();
+  for (const s of [-1, 1]) {
+    blob([s * 0.62, 0.845, REAR - 0.005], X, Y, Z, 0.21, 0.068, 0.03, BLACK, 12, 6);
+    for (let i = 0; i < 3; i++) { const x = s * (0.48 + i * 0.1); tube([x, 0.795, REAR - 0.03], [x + s * 0.028, 0.892, REAR - 0.03], 0.024, 0.024, tail, 6, 0.4); }
+    tube([s * 0.42, 0.985, -2.0], [s * 0.42, 1.22, -2.12], 0.024, 0.02, BLACK, 6); // wing posts
+    blob([s * 0.97, 1.235, -2.14], X, Y, Z, 0.016, 0.1, 0.21, BLACK, 8, 6); // end plates
+    tube([s * 0.56, 0.46, REAR - 0.01], [s * 0.8, 0.46, REAR + 0.04], 0.013, 0.013, REFLECT, 5);
+    for (const x of [0.6, 0.73]) { tube([s * x, 0.31, REAR + 0.1], [s * x, 0.31, REAR - 0.07], 0.045, 0.045, TIP, 8); ball([s * x, 0.31, REAR - 0.075], 0.032, BLACK, 6); }
+    blob([s * 1.0, 1.06, 0.62], X, Y, Z, 0.1, 0.055, 0.075, BLACK, 8, 6); tube([s * 0.86, 1.02, 0.66], [s * 0.96, 1.05, 0.63], 0.02, 0.02, BLACK, 5); // mirrors
+    for (let i = 0; i < 3; i++) tube([s * (0.5 + i * 0.09), 0.73, NOSE - 0.12 - i * 0.03], [s * (0.57 + i * 0.09), 0.735, NOSE - 0.14 - i * 0.03], 0.016, 0.016, DRL, 5); // tri-bar running lights
+  }
+  blob([0, 1.235, -2.12], X, Y, Z, 0.98, 0.026, 0.18, CARBON, 18, 6); // the wing
+  blob([0, 0.33, REAR + 0.02], X, Y, Z, 0.9, 0.11, 0.07, BLACK, 18, 6); // lower bumper and diffuser
+  blob([0, 0.37, REAR - 0.025], X, Y, Z, 0.36, 0.055, 0.025, flat(...WHITE, { spec: 40 }), 12, 6);
+  ball([0, 0.82, REAR - 0.01], 0.032, CHROME, 6);
+  blob([0, 0.6, NOSE - 0.02], X, Y, Z, 0.6, 0.15, 0.05, BLACK, 16, 6); blob([0, 0.38, NOSE - 0.03], X, Y, Z, 0.72, 0.09, 0.05, BLACK, 16, 6);
+  blob([0, 0.245, NOSE - 0.08], X, Y, Z, 0.96, 0.02, 0.2, CARBON, 18, 5);
+  for (const s of [-1, 1]) blob([s * 0.2, topY(1.55) + 0.006, 1.55], X, norm([0, 1, 0.12]), norm([0, -0.12, 1]), 0.11, 0.016, 0.3, BLACK, 10, 5); // two hood vents
+  if (o.flare) { const f = [-1.4, 0.04, 1.8]; tube(f, add(f, [0.16, 0.02, 0.12]), 0.024, 0.024, flat(214, 36, 34), 6); ball(add(f, [0.17, 0.025, 0.13]), 0.035, flat(255, 236, 200, { glow: true, line: false }), 6); }
+}
+/** Where the road flare burns, in the car's own axes. */
+const FLARE = [-1.23, 0.07, 1.93];
+const GREY = { spec: 30, f: (u, v) => (v > 12.1 && v < 13.4 && Math.cos(u) > 0.55 ? set(26, 30, 40) : set(176, 180, 184)) }; // cockpit windows on the nose
+const DARK = flat(28, 30, 34), PROP = flat(44, 46, 50, { line: false });
+function hercules(t, open = 0) {
+  const rings = [];
+  for (let i = 0; i <= 30; i++) {
+    const z = lerp(-15.2, 15.1, i / 30), top = 2.1 - 0.45 * smooth(-11, -15.2, z) - 1.35 * smooth(11, 15.1, z) ** 1.4, bot = -2.0 + 3.0 * smooth(-5, -15.2, z) ** 1.3 + 1.25 * smooth(11.5, 15.1, z) ** 1.5;
+    const r = (top - bot) / 2, w = 1.95 * Math.min(1, r / 2.05) ** 0.7 * (i === 0 || i === 30 ? 0.05 : 1);
+    rings.push({ c: [0, (top + bot) / 2, z], rx: w, rz: i === 0 || i === 30 ? 0.05 : r, v: z, ur: 1 });
+  }
+  loft(rings, X, Y, Z, GREY, 16);
+  blob([0, 0.05, 14.9], X, Y, Z, 0.85, 0.8, 1.1, DARK, 12, 8); // radome
+  blob([0, 2.2, 1.2], X, Y, Z, 20.2, 0.32, 2.15, GREY, 28, 6); // wing
+  for (const x of [-10.2, -5.3, 5.3, 10.2]) {
+    blob([x, 1.6, 3.4], X, Y, Z, 0.72, 0.85, 3.5, GREY, 12, 8); ball([x, 1.65, 6.95], 0.38, DARK, 8);
+    for (let k = 0; k < 4; k++) { const a = t * 2.6 * Math.sign(x) + k * Math.PI / 2; tube([x, 1.65, 7.05], [x + Math.cos(a) * 2.1, 1.65 + Math.sin(a) * 2.1, 7.05], 0.17, 0.09, PROP, 6, 0.3); } // a slow beat, as a camera sees a fast prop
+  }
+  for (const x of [-7.75, 7.75]) blob([x, 1.2, 1.6], X, Y, Z, 0.42, 0.42, 3.1, GREY, 10, 8);
+  blob([0, 5.7, -12.6], X, norm([0, 1, -0.32]), norm([0, 0.32, 1]), 0.16, 3.8, 2.3, GREY, 10, 10); // fin
+  blob([0, 2.05, -13.4], X, Y, Z, 7.6, 0.16, 1.7, GREY, 18, 6); // tailplane
+  if (open > 0) { blob([0, 0.15, -9.6], X, Y, Z, 1.45, 0.2, 3.3, DARK, 12, 6); blob([0, 0.2 - 1.4 * open, -7.6 + 1.6 * open], X, norm([0, Math.cos(open * 0.9), Math.sin(open * 0.9)]), norm([0, -Math.sin(open * 0.9), Math.cos(open * 0.9)]), 1.4, 0.08, 1.7, GREY, 10, 5); } // the cargo ramp drops open
+}
+const OLIVE = { spec: 10, f: (u, v) => (Math.abs(u - 0.25) < 0.04 || Math.abs(u - 0.75) < 0.04 ? set(56, 58, 40) : set(96, 104, 64)) }; // two straps
+const ORANGE = { spec: 20, f: (u, v) => (Math.floor(u * 16) & 1 ? set(242, 238, 228) : set(240, 112, 36)) }, CORD = flat(70, 70, 70, { line: false });
+/** The car crated up, under a cargo chute. open runs 0 (packed) to 1 (full canopy). tip rocks the crate while it swings. */
+function crate(open, tip = 0) {
+  const A = [Math.cos(tip), Math.sin(tip), 0], B = [-Math.sin(tip), Math.cos(tip), 0];
+  box([0, 0.8, 0], A, B, Z, 1.1, 0.8, 2.5, OLIVE);
+  if (open <= 0.02) return;
+  const R = 5 * open, top = [0, 1.6 + 7.5 * open, 0];
+  sheet((i, j) => { const f = i * 2 * Math.PI, b = j * 1.2, s = Math.sin(b); return { p: [top[0] + s * Math.cos(f) * R, top[1] - (1 - Math.cos(b)) * R * 0.8, top[2] + s * Math.sin(f) * R * 1.05], n: norm([s * Math.cos(f), Math.cos(b), s * Math.sin(f)]), u: i, v: j }; }, 32, 5, ORANGE);
+  const rim = top[1] - (1 - Math.cos(1.2)) * R * 0.8, r = Math.sin(1.2) * R;
+  for (let k = 0; k < 8; k++) { const f = k * Math.PI / 4; tube([Math.cos(f) * r, rim, Math.sin(f) * r * 1.05], [Math.cos(f) * 0.6, 1.62, Math.sin(f) * 1.6], 0.04, 0.04, CORD, 4); }
+}
+
+return { mustang, FLARE, hercules, crate };
+})();
+const m31 = (() => {
 const { fb, rgb, mix, clamp, lerp, smooth, soft, noiseTex } = m3;
 const { halfW, mid } = m4;
 
@@ -2536,8 +2764,9 @@ const { summit } = m2;
 const { feet, MPH, hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m4;
 const { SPR } = m24;
 const { STAND, TPOSE, ridePose, lerpPose, goofy, wings, CHARACTERS } = m25;
-const { figure, put, heroPose, riding, known } = m27;
-const { rear } = m30;
+const { figure, put, heroPose, riding, known, thing } = m27;
+const { mustang, hercules, crate, FLARE } = m30;
+const { rear } = m31;
 const { vista, ridgeTop } = m8;
 const { text, tiny, tinyW, WHITE, GOLD, RED } = m21;
 
@@ -2584,10 +2813,10 @@ const rowZ = new Float32Array(4096), stepZ = new Float32Array(NS), stepClip = ne
 
 function makeCam(blend, g) {
   const b = smooth(0, 1, blend), W = fb.w, H = fb.h, p = g.p, tall = H > W * 1.15, f = Math.min(H, W * 1.2);
-  const up = b * Math.max(0, p.y - hill(p.z)), back = lerp(tall ? 2.95 : 2.5, tall ? 7.2 : 6.6, b) + up * 0.25, z = p.z - back; // eases back on high jumps
+  const up = b * Math.max(0, p.y - hill(p.z)), back = lerp(tall ? 2.95 : 2.5, tall ? 7.2 : 6.6, b) + up * 0.25 + g.carCam * 3.4, z = p.z - back; // further back for the car // eases back on high jumps
   const st = steep(p.z + 4);
   const gy = H * lerp(0.39, tall ? 0.36 : 0.33, b) - b * st * f * 0.62; // tilt down the steep face
-  const rest = 3.35 + st * 4, least = Math.min(rest, (H * (tall ? 0.46 : 0.49) - gy) * back / (f * 0.92)), ride = hill(p.z - 2) - hill(p.z) + p.y + least + (rest - least) * Math.exp(-up * 0.45 / Math.max(0.5, rest - least));
+  const rest = 3.35 + st * 4 + g.carCam * 0.7, least = Math.min(rest, (H * (tall ? 0.46 : 0.49) - gy) * back / (f * 0.92)), ride = hill(p.z - 2) - hill(p.z) + p.y + least + (rest - least) * Math.exp(-up * 0.45 / Math.max(0.5, rest - least));
   const reach = W * 0.24 * back / (f * 0.92), slide = clamp(g.slide, -reach, reach); // after a blink the camera glides over, never losing the rider
   return { x: lerp(p.x + (tall ? 0.1 : clamp(W / H - 0.9, 0.1, 0.95)), lerp(p.x, mid(p.z), 0.1) + slide, b), z, y: lerp(1.5, Math.max(ride, hill(z + 1) + 1.6), b), f: f * lerp(0.98, 0.92, b), cx: W / 2, gy, sky: gy, alt: 1 - smooth(20, 340, p.z), back };
 }
@@ -2662,9 +2891,11 @@ function track(cam, g, minY, side) {
     const d = rowZ[y]; if (!d) continue; const wz = cam.z + d, m = d / cam.f;
     const ti = Math.floor(wz * 5), t0 = g.trail[ti & 2047], t1 = g.trail[(ti + 1) & 2047], tr = wz < g.p.z - 0.4 && Math.abs(t1 - t0) < 1 ? lerp(t0, t1, wz * 5 - ti) : t0;
     if (wz < g.p.z + 0.2 && wz > 0.3 && tr === tr) {
-      const X = cam.cx + (tr - cam.x) / m, w = Math.max(0.6, g.trailW[ti & 2047] / m), a = Math.max(0, Math.round(X - w)), e = Math.min(W, Math.round(X + w));
-      for (let i = a; i < e; i++) px[y * W + i] = mix(px[y * W + i], rgb(84, 122, 206), (side < 0 ? i - a < 2 : e - i < 3) ? 190 : 92);
-      const lip = side < 0 ? e : a - 1; if (lip < W && lip > 0) px[y * W + lip] = mix(px[y * W + lip], rgb(255, 255, 255), 230);
+      for (const off of g.trailC[ti & 2047] ? [-0.82, 0.82] : [0]) { // the car leaves two tyre tracks
+        const X = cam.cx + (tr + off - cam.x) / m, w = Math.max(0.6, (off ? 0.14 : g.trailW[ti & 2047]) / m), a = Math.max(0, Math.round(X - w)), e = Math.min(W, Math.round(X + w));
+        for (let i = a; i < e; i++) px[y * W + i] = mix(px[y * W + i], rgb(84, 122, 206), (side < 0 ? i - a < 2 : e - i < 3) ? 190 : 92);
+        const lip = side < 0 ? e : a - 1; if (lip < W && lip > 0) px[y * W + lip] = mix(px[y * W + lip], rgb(255, 255, 255), 230);
+      }
     }
   }
 }
@@ -2736,7 +2967,7 @@ function scene(cam, g, o) {
   for (const q of g.objs) { const dz = q.z - cam.z; if (dz > 0.7 && dz < VIEW) list.push([q.type === 'jump' ? q.z + (p.z > q.z ? Math.min(q.l, p.z - q.z + 0.1) : 0) : q.z, q]); }
   for (const q of g.parts) if (q.z - cam.z > 0.6) list.push([q.z, q]);
   list.push([p.z, null]); list.sort((a, b) => b[0] - a[0]);
-  const shade = rgb(84, 120, 186);
+  const shade = rgb(84, 120, 186); airDrop(cam, g);
   for (const [, q] of list) {
     if (!q) { player(cam, g, o); continue; }
     const dz = q.z - cam.z, k = cam.f / dz, x = cam.cx + (q.x - cam.x) * k, clipY = clipAt(dz), fog = fogAt(dz);
@@ -2757,6 +2988,7 @@ function scene(cam, g, o) {
       if (L.storm > 0.2 && dz > 9 && dz < 42) torn.push([x, y, q.s * k, k, Math.abs(q.z * 0.37 + q.x) % 1, clipY, fog]);
     } else if (q.type === 'log') { shadow(x + 0.1 * k, y, 2.6 * k, 0.3 * k, shade, 130, clipY); const sc = k / 50; sprite(SPR.log, x, y + 2 * sc, sc, sc, op); }
     else if (q.type === 'fence') { const s = SPR.fence; shadow(x, y, q.r * k, 0.18 * k, shade, 90, clipY); sprite(s, x, y, q.w * k / s.w, 1.3 * k / s.h, op); }
+    else if (q.type === 'car') parked(cam, g, q, k, x, y, dz, clipY, fog);
     else if (q.type === 'moose') { const sc = k / 80; shadow(x, y, 1.2 * k, 0.28 * k, shade, 150, clipY); sprite(SPR.moose[Math.floor(q.ph) & 3], x, y, sc, sc, { ...op, flip: q.v < 0 }); }
     else if (q.type === 'skier') {
       const near = q.z - p.z < 16 && q.z > p.z - 3, down = q.down !== undefined, fr = down ? 3 : q.back ? 4 : near || q.aim ? 2 : Math.cos(q.ph) > 0 ? 1 : 0, sc = k / 80;
@@ -2814,6 +3046,7 @@ function player(cam, g, o) {
     if (bl < 1) pose = star ? lerpPose(heroPose(ch), pose, smooth(0, 1, bl)) : { ...STAND };
     tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - (ch.goofy ? -1 : 1) * (0.1 * bl + 0.6 * g.pr) + 0.3 * (1 - bl) + p.lean * 0.35 + Math.sin(g.t * 27) * g.wob * 0.4, lean: p.lean + Math.sin(g.t * 21) * g.wob * 0.38 + (Math.sin(g.t * 5.3) * 0.3 + Math.sin(g.t * 17) * 0.1) * g.dizzy, flip: p.flip + pitch + pop, com: 0.75 * clamp(up * 2, 0, 1), s: lerp((ch.size || 1) * (star ? 1 : 0.92), s, bl) };
   }
+  if (g.car && p.wipe <= 0) return driving(cam, g, k, X, gy, up, pitch);
   if (o.tee) { pose = riding(TPOSE); tr.lean = 0; } pose.fly = bl * clamp(p.v / 30, 0, 1) + (1 - bl) * 0.2;
   const title = bl === 0, beat = title ? Math.floor(o.t * 12) / 12 : g.t, key = title ? [o.char, beat, cam.x.toFixed(4), cam.cx, cam.gy, cam.f, fb.w, fb.h, lightKey].join() : '';
   let a = title && key === still.key ? still.a : null;
@@ -2825,6 +3058,53 @@ function player(cam, g, o) {
     const f = (1 - g.blink.t / 0.5) * (0.25 + i * 0.13) - 0.08; if (f > 0) ghost(a, Math.round((lerp(g.blink.from, g.blink.to, i / 4) - p.x) * k), mix(rgb(150, 96, 255), rgb(226, 210, 255), i * 64), f * 256 | 0);
   }
   put(a, p.safe > 0 && Math.floor(g.t * 14) % 2 ? 0.45 : 1);
+}
+const lit = () => ({ rim: mix(col(L.glow), rgb(255, 255, 255), L.night > 0.5 ? 60 : 100), side: L.sx > 0.5 ? 1 : -1, shine: 0.05 + L.night * 0.07 });
+const hazed = (a, f) => { if (a && f > 2) for (let i = 0; i < a.px.length; i++) if (a.px[i]) a.px[i] = mix(a.px[i], FOG, f); return a; };
+/** The plane and the falling crate, with the plane's shadow sweeping over the snow. Drawn before anything on the slope, which can stand in front of them. */
+function airDrop(cam, g) {
+  const m = g.motor; if (!m) return; const q = m.plane, c = m.crate;
+  if (q && q.z - 15 - cam.z > 1 && q.z - cam.z < 700) {
+    const dz = q.z - cam.z, sz = dz + 1, h = hill(q.z), k = cam.f / sz, gy = cam.gy + (cam.y - h) * k, deep = Math.min(cam.f / 3, (cam.y - h) * cam.f / (sz * sz)); // how tall a metre along the snow is there
+    if (L.ink > 0.02 && sz > 3 && sz < 160) { const f = 130 * L.ink * (1 - fogAt(sz) / 256); shadow(cam.cx + (q.x - cam.x) * k, gy, 20 * k, 2 * deep, rgb(70, 100, 176), f); shadow(cam.cx + (q.x - cam.x) * k, gy, 1.9 * k, 15 * deep, rgb(70, 100, 176), f); }
+    put(hazed(thing(cam, { x: q.x, y: q.y, z: q.z }, () => hercules(g.t, m.open), lit()), fogAt(dz * 0.55)));
+  }
+  if (c && c.z - cam.z > 2) put(hazed(thing(cam, { x: c.x, y: c.y, z: c.z }, () => crate(c.chute, Math.sin(c.t * 1.7) * 0.12 * c.chute), lit()), fogAt((c.z - cam.z) * 0.45)));
+}
+/** Smoke rising from a point on the snow and leaning downwind. */
+function fume(cam, x, z, t, wind, a0, c0, c1, tall, clipY) {
+  for (let i = 0; i < 40; i++) {
+    const j = Math.sin(i * 12.9898) * 43758.5 % 1, h = (t * 0.2 + i / 40) % 1, wz = z + h * 1.2, d = wz - cam.z; if (d < 1) continue;
+    const s = cam.f / d, wx = x + h * (2 + wind * 0.6) + (Math.sin(t * 1.3 + i * 2.1) * 0.35 + j * 0.5) * (0.3 + h), wy = hill(z) + 0.15 + h * tall + j * 0.4, r = (0.18 + h * 1.7) * (0.8 + Math.abs(j) * 0.5) * s;
+    soft(cam.cx + (wx - cam.x) * s, cam.gy + (cam.y - wy) * s, r, r * 0.8, mix(c0, c1, h * 256 | 0), a0 * 0.55 * (1 - h) * Math.min(1, h * 7) * (1 - fogAt(d) / 256), clipY);
+  }
+}
+const at3 = (q, v) => { const c = Math.cos(q.yaw || 0), s = Math.sin(q.yaw || 0); return [q.x + v[0] * c + v[2] * s, v[1], q.z - v[0] * s + v[2] * c]; }; // a point on a car, out into the world
+/** The dropped car waiting on the lane with its road flare, or a wreck. */
+function parked(cam, g, q, k, x, y, dz, clipY, fog) {
+  shadow(x, y, 1.25 * k, 0.4 * k, rgb(84, 120, 186), 140 * (1 - fog / 256), clipY);
+  const pitch = Math.atan((hill(q.z - 1.2) - hill(q.z + 1.2)) / 2.4), a = thing(cam, { x: q.x, y: hill(q.z) + (q.wreck ? 0.05 : 0), z: q.z, yaw: q.yaw || 0, lean: q.wreck ? 0.1 : 0, flip: pitch + (q.wreck ? -0.06 : 0), com: 0.5 }, () => mustang({ flare: !q.wreck }), lit());
+  if (a) put(hazed(a, fog), 1, clipY);
+  const f = at3(q, FLARE); if (q.wreck) fume(cam, f[0] + 1.2, q.z + 1.9, lastT, g.wind, 150, rgb(70, 70, 76), rgb(150, 150, 156), 7, clipY);
+  else fume(cam, f[0], f[2], lastT, g.wind, 165, rgb(236, 44, 52), rgb(232, 150, 160), 12, clipY); // see-through red smoke, a beacon from far off
+}
+/** Kai at the wheel. */
+function driving(cam, g, k, X, gy, up, pitch) {
+  const p = g.p, at = { x: p.x, y: p.y + Math.sin(g.t * 37) * 0.008 * clamp(p.v / 30, 0, 1), z: p.z, yaw: Math.atan2(p.vx - g.wind, Math.max(8, p.v)) * 0.9, lean: -clamp(p.vx / 70, -0.1, 0.1), flip: pitch + (p.air ? clamp(-p.vy * 0.02, -0.3, 0.3) : 0), com: 0.5 };
+  const a = thing(cam, at, () => mustang({ spin: p.z / 0.35, kai: true, brake: g.car.thr < -0.3 }), lit()); shape = a; if (!a) return;
+  const sh = 1 + up * 0.14; shadow(X, gy, 1.3 * k / sh, 0.42 * k / sh, rgb(52, 80, 160), 170 / (1 + up * 0.3));
+  const feet = cam.gy + (cam.y - p.y) * k; if (L.ink > 0.02) cast(cam, p.x, p.z, 1.3, 1.45, Math.max(0, up), (u, h) => { const x = X + u * k - a.ox | 0, y = feet - h * k - a.oy | 0; return x >= 0 && x < a.W && y >= 0 && y < a.H && a.px[y * a.W + x]; });
+  put(a, 1);
+}
+/** Light from the drop: the signal flare hanging in the sky with its smoke trail, and the road flare burning by the car. */
+function dropLight(cam, g) {
+  const m = g.motor, p = g.p, W = fb.w, H = fb.h, u = Math.min(W, H * 1.6) / 800;
+  const scr = (x, y, z) => { const d = z - cam.z; if (d < 1) return null; const s = cam.f / d; return [cam.cx + (x - cam.x) * s, cam.gy + (cam.y - y) * s, s]; };
+  if (m && m.fl && m.fl.a > 0) {
+    for (const q of m.trail) { const f = 1 - smooth(0, 3.5, m.t - q.t), s = scr(q.x, q.y, p.z + q.zr); if (s && f > 0) soft(s[0], s[1], (0.4 + (m.t - q.t) * 0.5) * s[2] + 1, (0.4 + (m.t - q.t) * 0.5) * s[2] + 1, rgb(236, 226, 230), 110 * f); }
+    const s = scr(m.fl.x, m.fl.y, p.z + m.fl.zr); if (s) { const a = m.fl.a * (0.8 + 0.2 * Math.sin(g.t * 31) * Math.sin(g.t * 17)), r = 30 * u; halo(s[0], s[1], r, r, 255, 70, 50, 0.7 * a); halo(s[0], s[1], r * 0.35, r * 0.35, 255, 200, 170, a); for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const x = Math.round(s[0]) + i, y = Math.round(s[1]) + j; if (x >= 0 && y >= 0 && x < W && y < H) fb.px[y * W + x] = emit(mix(fb.px[y * W + x], rgb(255, 250, 240), a * 256 | 0), a); } }
+  }
+  for (const q of g.objs) if (q.type === 'car' && !q.wreck) { const f = at3(q, FLARE), s = scr(f[0], hill(f[2]) + f[1], f[2]); if (!s || f[2] - cam.z > VIEW) continue; const a = (0.75 + 0.25 * Math.sin(g.t * 23) * Math.sin(g.t * 9)) * (1 - fogAt(f[2] - cam.z) / 300), r = Math.max(3, 1.4 * s[2]); halo(s[0], s[1], r, r, 255, 60, 50, 0.8 * a); halo(s[0], s[1], r * 0.25 + 1, r * 0.25 + 1, 255, 230, 200, a); }
 }
 const ghost = (a, dx, c, f) => { for (let y = Math.max(0, -a.oy); y < Math.min(a.H, fb.h - a.oy); y++) for (let x = 0; x < a.W; x++) { const X = x + a.ox + dx; if (a.px[y * a.W + x] && X >= 0 && X < fb.w) { const k = (y + a.oy) * fb.w + X; fb.px[k] = mix(fb.px[k], c, f); } } };
 
@@ -2900,6 +3180,7 @@ function skillLight(cam, g, flash) {
   if (on === 'angel') { const a = smooth(0, 0.5, g.on); aura(X, Y - 1.2 * k, 3 * k, 2.2 * k, 90, 180, 255, 0.2 * a); halo(X, Y - 1.4 * k, 2.3 * k, 1.1 * k, 60, 100, 140, 0.55 * a); slipstream(cam, g, a * smooth(4.4, 3.9, g.on)); }
   if (on === 'hug') { const a = smooth(0, 0.25, g.on); aura(X, Y - 0.8 * k, 2.2 * k, 2 * k, 44, 204, 70, (0.5 + 0.08 * Math.sin(g.t * 6)) * a); outline(shape, 4 + Math.round(Math.sin(g.t * 9)), [rgb(226, 255, 190), rgb(120, 246, 110), rgb(52, 214, 78)], a); for (let i = 0; i < 9; i++) { const q = g.t * 1.7 + i * 0.7, x = X + Math.cos(q) * (1.1 + 0.2 * Math.sin(i)) * k | 0, y = Y - (0.85 + Math.sin(q * 1.4 + i) * 0.8) * k | 0, c = i % 3 ? rgb(120, 196, 96) : rgb(206, 240, 150), s = Math.cos(q * 3) > 0 ? 1 : -1; for (let d = -2; d <= 2; d++) { paint(x + d, y + d * s, c, a); if (Math.abs(d) < 2) paint(x + d, y + d * s + 1, c, a * 0.8); } } } // leaves circling her
   const dz = Math.max(g.dizzy && 0.35 + g.dizzy * 0.65, Math.min(1, g.stars)); if (dz > 0.02) dizzyStars(g, k, dz);
+  dropLight(cam, g);
   if (g.frost > 0) frostEdges(g.frost * (0.96 + 0.04 * Math.sin(g.t * 2)));
   if (g.skill === 'kami') {
     const a = clamp((p.v * MPH - 102) / 98, 0, 1); if (on) aura(X, Y - 0.6 * k, (1.3 + a) * k, (1.3 + a) * k, 255, 76, 16, 0.26 + a * 0.12 + 0.06 * Math.sin(g.t * 31));
@@ -3046,8 +3327,8 @@ const { save, persist, beats, cleanName, DEFAULT_KEYS } = m6;
 const { sha256, stretch } = m22;
 const { cloud, ask, refresh } = m23;
 const { input, bindInput, clearInput, holdTee, keyName } = m5;
-const { unlock, play, fx, volumes, ambience, suspend } = m7;
-const { feet, miles, trip, newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, TREE_FACTS, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, SKILLS, canUse } = m4;
+const { unlock, play, fx, volumes, ambience, suspend, motors } = m7;
+const { feet, miles, trip, newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, TREE_FACTS, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, SKILLS, canUse, PLANE_V } = m4;
 const { buildSprites } = m24;
 const { CHARACTERS, setTexture } = m25;
 const { head, HEAD } = m26;
@@ -3297,7 +3578,7 @@ function menuUI() {
 /** Skill meter: fills as it charges, drains while in use, then greys out and empties for the cooldown. On touch it is also the button. */
 function skillUI(g, W, H) {
   const ch = CHARACTERS[S.char], def = SKILLS[g.skill]; if (!def) return;
-  const on = g.on > 0, cool = !on && g.cd > 0, full = on ? g.on / def.on : cool && def.cost === 1 ? g.cd / def.cd : g.charge, ready = canUse(g), fill = on ? rgb(255, 90, 50) : ready ? rgb(255, 206, 60) : cool ? rgb(120, 124, 138) : rgb(80, 170, 255), pulse = ready && Math.floor(g.t * 2.5) % 2, c = on ? RED : ready ? GOLD : DIM, dash = g.skill === 'blink';
+  const busy = !!(g.motor || g.car), on = g.on > 0 || busy, cool = !on && g.cd > 0, full = busy ? 1 : on ? g.on / def.on : cool && def.cost === 1 ? g.cd / def.cd : g.charge, ready = canUse(g), fill = on ? rgb(255, 90, 50) : ready ? rgb(255, 206, 60) : cool ? rgb(120, 124, 138) : rgb(80, 170, 255), pulse = ready && Math.floor(g.t * 2.5) % 2, c = on ? RED : ready ? GOLD : DIM, dash = g.skill === 'blink';
   if (!input.touch) {
     const keys = dash ? `${keyName(save.keys.dashL)}/${keyName(save.keys.dashR)}` : keyName(save.keys.skill); text(`${keys}: ${ch.skill.name}`, W - 8, H - 16, c, { align: 1 });
     gauge(W - 109, H - 20, -1, (i) => (i < Math.floor(full * 20 + 1e-6) ? (pulse ? rgb(255, 246, 170) : fill) : 0));
@@ -3369,7 +3650,7 @@ function overUI() {
   } else { scoreRows(b.x, b.w, y, 15); btn('BOMB AGAIN', W / 2 - 66, b.y + b.h - 22, retry, { c: GOLD, k: W < 340 ? 1 : 1 }); btn('TITLE', W / 2 + 76, b.y + b.h - 22, toTitle); }
 }
 function update(dt) {
-  S.t += dt; S.deny = Math.max(0, S.deny - dt); S.sureT = Math.max(0, S.sureT - dt); S.cardT = lerp(S.cardT, S.card ? 1 : 0, 1 - Math.exp(-9 * dt)); if (Math.abs(S.cardT - (S.card ? 1 : 0)) < 0.002) S.cardT = S.card ? 1 : 0; if (S.mode === 'title') moveDoll(dt); if (S.menu) { ambience(0, 0, 0); return; }
+  S.t += dt; S.deny = Math.max(0, S.deny - dt); S.sureT = Math.max(0, S.sureT - dt); S.cardT = lerp(S.cardT, S.card ? 1 : 0, 1 - Math.exp(-9 * dt)); if (Math.abs(S.cardT - (S.card ? 1 : 0)) < 0.002) S.cardT = S.card ? 1 : 0; if (S.mode === 'title') moveDoll(dt); if (S.menu) { ambience(0, 0, 0); motors(0); return; }
   S.mt += dt; const g = S.g, p = g.p;
   if (S.mode === 'intro') {
     g.t += dt; if (S.mt > 1.9) { p.v = Math.min(20, p.v + dt * 13); p.z += p.v * dt; p.y = worldY(p.z); }
@@ -3381,8 +3662,20 @@ function update(dt) {
     tick(g, dt); const near = clamp(1 - g.gap / 90, 0, 1);
     ambience(0.12 + near * near * 0.7, p.v / 40, p.air ? 0 : Math.min(1, Math.abs(p.vx - g.wind) / 12), near, 1, stageOf(p.z), smooth(0, 220, Math.max(0, p.z) % STAGE));
     if (g.dead) { go('buried'); play('none'); fx('buried'); }
+    engines(g);
   } else if (S.mode === 'buried') { p.v *= Math.exp(-2 * dt); p.z += p.v * dt; if (!p.air) p.y = worldY(p.z); ambience(1 - smooth(0.4, 2, S.mt), 0, 0); if (S.mt > 2) finish(); }
   else ambience(0, S.mode === 'title' ? 0.12 : 0, 0);
+  if (S.mode !== 'run') motors(0);
+}
+const GEARS = [0, 38, 62, 88, 114, 160]; // MPH where each gear runs out
+/** Kai's V8, revving through the gears with speed, and the C-130 going over with a Doppler drop. */
+function engines(g) {
+  const p = g.p, c = g.car && p.wipe <= 0, mph = p.v * MPH; let n = 1; while (n < 5 && mph > GEARS[n]) n++;
+  const load = c && g.car.thr > 0.3 ? 1 : 0.35, rpm = p.air ? 6800 : 1500 + 5000 * clamp((mph - GEARS[n - 1]) / (GEARS[n] - GEARS[n - 1]), 0, 1) * (n < 5 ? 1 : 0.9);
+  if (c && S.gear && n > S.gear && load > 0.5) fx('shift'); S.gear = c ? n : 0;
+  const q = g.motor?.plane; let loud = 0, pitch = 1;
+  if (q) { const dz = q.z - p.z, d = Math.hypot(q.x - p.x, q.y - p.y, dz); loud = Math.min(1, 1.6 / (1 + d / 30)) * smooth(0, 1.5, g.motor.t - 1.2); pitch = 343 / (343 + (PLANE_V - p.v) * dz / d); } // higher coming in, lower going away
+  motors(c ? 1 : 0, rpm, load, loud, pitch);
 }
 
 function draw() {
@@ -3467,7 +3760,7 @@ function loop(now) {
 }
 function boot() {
   const b0 = performance.now(); resize(); buildSprites(); buildVista(); buildSummit(); if (DEBUG) window.bootMs = performance.now() - b0; cv.focus(); refresh();
-  if (DEBUG) window.bb = { feet, miles, trip, tabName, showcase, clips, portrait, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, TREE_FACTS, factLines, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, feet, miles, trip, beats, SKILLS, sha256, stretch, fx, hold: false };
+  if (DEBUG) window.bb = { feet, miles, trip, tabName, showcase, clips, portrait, doll, grabDoll, dragDoll, dropDoll, S, save, input, update, draw, start, newRun, tick, go, trickName, CHARACTERS, ALL_LINES, TREE_FACTS, factLines, GLYPH, TINY, tinyW, stageOf, windAt, mid, ambience, cloud, openMenu, LOOKS, ridgeTop, makeCam, setLight, sky, fb, head, HEAD, picker, halfW, hill: worldY, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, feet, miles, trip, beats, SKILLS, sha256, stretch, fx, MPH, motors, unlock, volumes, hold: false };
   requestAnimationFrame(loop);
 }
 const art = Object.entries({ ben: benBoard, dallin: dallinBoard, dallinBase, jamay: jamayBoard, jamayBase, ciara: ciaraBoard, ciaraBase, luke: lukeBoard, lukeBase, brooke: brookeBoard, brookeBase, kai: kaiBoard, kaiBase });
