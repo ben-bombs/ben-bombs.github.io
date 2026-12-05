@@ -473,23 +473,25 @@ function voices() {
 }
 /**
  * Kai's car, from two recordings. engine_start: a 5.0 V8 starting (0 to 1 s) and idling (2.5 to 5.5 s, looped).
- * engine_run: a Shelby at full throttle from 2 s, shifting at 4.2 and 5.6, lifting at 7.4, slowing and downshifting until 15.5, then idling.
- * Held flat out, it rides top gear for good: 6.2 to 7.27 s of third gear, its climbing note (measured: about 79.7 Hz a second on the
- * harmonic that is 515 Hz at 7.05 s) evened out to 515 Hz, then looped. The pull hands over to it at 7.05 s, where the two match.
+ * engine_run: a Shelby at full throttle from 2 s, shifting at 4.25 and 5.6, lifting at 7.4, slowing and downshifting until 15.5, then idling.
+ * Held flat out, it doesn't sit at the top of third, which sounds like the limiter: near there (7.05 s) it plays the recording's
+ * big 1-2 upshift (from 4.12 s) and settles into a cruising note about 30% lower, drawn out of early third gear (5.75 to 6.38 s)
+ * into one steady sound (cruise). Off a jump, with no grip, it bangs off the limiter and pops.
  */
-const IDLE = [2.5, 5.5], CATCH = 1.0, PULL = [2.0, 7.3], TOP_IN = 7.05, LIFT = 7.4, SETTLE = 15.5, RUN_GAIN = 0.3, FADE = 0.06;
-const NOTE = (t) => -47.61 + 79.748 * t, HELD = NOTE(TOP_IN);
-function flatten(buf, a, b) { // plays a stretch faster where its note is low and slower where it is high, so it holds one note; also says where each moment lands
+const IDLE = [2.5, 5.5], CATCH = 1.0, PULL = [2.0, 7.3], TOP_IN = 7.05, SHIFT = [4.12, 4.42], LIFT = 7.4, SETTLE = 15.5, RUN_GAIN = 0.3, FADE = 0.06;
+const LIMIT = [7.24, 7.4], POPS = [[12.0, 12.08], [12.455, 12.53], [13.265, 13.34]]; // the redline in third, and three backfires from the downshifts
+const NOTES = [400, 400, 402, 403, 405, 407, 408, 410, 412, 416, 420, 422, 425, 428, 430, 432, 435, 436, 438, 440, 442, 443, 445, 447, 448, 450, 451, 453, 454, 456, 458, 460, 461, 463, 465];
+const NOTE = (t) => { const x = Math.min(Math.max((t - 5.736) / 0.01995, 0), NOTES.length - 1.001), i = x | 0; return NOTES[i] + (NOTES[i + 1] - NOTES[i]) * (x - i); }, HELD = 355, CYCLE = 0.02261; // held lower than recorded, after the upshift; CYCLE: one firing cycle at that note, in seconds
+function flatten(buf, a, b) { // plays a stretch faster where its note is low and slower where it is high, so it holds one note
   const sr = buf.sampleRate, d = buf.getChannelData(0), o = []; let u = a * sr; while (u < b * sr) { const i = u | 0, f = u - i; o.push(d[i] * (1 - f) + d[i + 1] * f); u += HELD / NOTE(u / sr); }
   const out = ac.createBuffer(1, o.length, sr); out.getChannelData(0).set(o); return out;
 }
-const landed = (a, t) => { let u = a, n = 0; while (u < t) { u += HELD / NOTE(u) / 44100; n++; } return n / 44100; };
 let clips = null, eng2 = null, hornBuf = null, hornV = null;
 const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
 function decodeClips() {
   const one = (b64) => new Promise((ok, no) => ac.decodeAudioData(bytes(b64), ok, no));
   one(hornClip).then((b) => { hornBuf = b; }, () => {}); // a Mustang's horn: one honk, 2.2 s
-  Promise.all([one(startClip), one(runClip)]).then(([s, r]) => { clips = { start: s, run: r, idle: seamless(s, IDLE), top: topLoop(r) }; }).catch(() => { clips = null; }); // can't decode AAC here: keep the synthesised V8
+  Promise.all([one(startClip), one(runClip)]).then(([s, r]) => { clips = { start: s, run: r, idle: seamless(s, IDLE), top: cruise(r), limit: seamless(r, LIMIT, 0.03), pops: POPS.map((q) => piece(r, q)) }; }).catch(() => { clips = null; }); // can't decode AAC here: keep the synthesised V8
 }
 /** A stretch of a recording as its own buffer, its end faded into the sound just before its start so it loops without a click. */
 function seamless(buf, [a, b], xf = 0.12) {
@@ -497,27 +499,66 @@ function seamless(buf, [a, b], xf = 0.12) {
   for (let i = 0; i < n; i++) { o[i] = d[s + i]; const k = i - (n - x); if (k >= 0) { const w = k / x; o[i] = d[s + i] * Math.cos(w * Math.PI / 2) + (d[s - x + k] || 0) * Math.sin(w * Math.PI / 2); } }
   return out;
 }
-/** Top gear, held: the evened-out stretch, looped, and where the pull's 7.05 s falls in it. */
-function topLoop(r) { const flat = flatten(r, 6.0, 7.27), a = landed(6.0, 6.2), loop = seamless(flat, [a, flat.duration], 0.15); loop.entry = landed(6.0, TOP_IN) - a; return loop; }
+/**
+ * Cruising flat out: one steady note, not a stretch of recording going round. Short slices of evened-out early third gear,
+ * each four firing cycles long and lined up on the firing rhythm, laid over each other at random and at one loudness.
+ * The result is 2 s that wraps around on itself, evened out in loudness, so it loops forever without a seam or a swell.
+ */
+function cruise(r) {
+  const flat = flatten(r, 5.75, 6.38), sr = flat.sampleRate, d = flat.getChannelData(0), P = CYCLE * sr, a = 0.02 * sr, b = flat.length - 0.02 * sr;
+  const G = Math.round(4 * P), hop = 2 * P, n = Math.round(Math.round(2 * sr / hop) * hop), ks = Math.floor((b - a - G) / P), out = ac.createBuffer(1, n, sr), o = out.getChannelData(0);
+  let all = 0; for (let i = a | 0; i < b; i++) all += d[i] * d[i]; all = Math.sqrt(all / (b - a));
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let k = 0; k < n; k += hop) {
+    const s = a + Math.floor(rnd() * ks) * P, s0 = s | 0, fr = s - s0, g = new Float32Array(G); let e = 0;
+    for (let i = 0; i < G; i++) { g[i] = d[s0 + i] * (1 - fr) + d[s0 + i + 1] * fr; e += g[i] * g[i]; }
+    const sc = all / (Math.sqrt(e / G) || 1), p = Math.round(k);
+    for (let i = 0; i < G; i++) o[(p + i) % n] += g[i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / G)) * sc;
+  }
+  const W = Math.round(0.04 * sr), cs = new Float64Array(2 * n + 1); for (let i = 0; i < 2 * n; i++) cs[i + 1] = cs[i] + o[i % n] * o[i % n]; const mean = Math.sqrt(cs[n] / n), lv = new Float32Array(n);
+  for (let i = 0; i < n; i++) lv[i] = mean / Math.max(1e-6, Math.sqrt((cs[i + W] - cs[i]) / W)); for (let i = 0; i < n; i++) o[i] *= lv[i]; // the same loudness all the way round
+  return out;
+}
+/** A short piece of a recording, faded in and out, as its own buffer: for the pops. */
+function piece(buf, [a, b]) {
+  const sr = buf.sampleRate, n = Math.round((b - a) * sr), out = ac.createBuffer(1, n, sr), o = out.getChannelData(0), d = buf.getChannelData(0), s = Math.round(a * sr), f = Math.round(0.004 * sr);
+  for (let i = 0; i < n; i++) o[i] = d[s + i] * Math.min(1, i / f, (n - 1 - i) / (f * 4)); return out;
+}
 /** Starts a clip, fading in, and fades out whatever was playing. */
-function voiceOf(buf, at, gain, loop) {
-  const t = ac.currentTime, s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; s.loop = loop; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + FADE); s.connect(g).connect(eng2.bus); s.start(t, at);
-  if (eng2.v) { const o = eng2.v; o.g.gain.cancelScheduledValues(t); o.g.gain.setValueAtTime(o.g.gain.value, t); o.g.gain.linearRampToValueAtTime(0, t + FADE); o.s.stop(t + FADE + 0.02); }
+function voiceOf(buf, at, gain, loop, fade = FADE) {
+  const t = ac.currentTime, s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; s.loop = loop; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + fade); s.connect(g).connect(eng2.bus); s.start(t, at);
+  if (eng2.v) { const o = eng2.v; o.g.gain.cancelScheduledValues(t); o.g.gain.setValueAtTime(o.g.gain.value, t); o.g.gain.linearRampToValueAtTime(0, t + fade); o.s.stop(t + fade + 0.02); }
   eng2.v = { s, g, t0: t - at, buf };
 }
 /** Where the playing clip is, in seconds. */
 const at = () => ac.currentTime - eng2.v.t0;
-/** on: Kai is driving. gas: the throttle is down. frac: how far from cruising to top speed the car is, 0..1. */
-function engine(on, gas = false, frac = 0) {
+/** Road noise under the engine: tyre roar and wind, both rising with speed. */
+function road() {
+  const mk = (type, f, q) => { const src = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain(); src.buffer = noiseBuf; src.loop = true; fl.type = type; fl.frequency.value = f; fl.Q.value = q; g.gain.value = 0; src.connect(fl).connect(g).connect(eng2.bus); src.start(ac.currentTime, Math.random()); return { fl, g }; };
+  return { tyre: mk('lowpass', 260, 0.8), wind: mk('bandpass', 1100, 0.6) };
+}
+/** One backfire, slightly different each time. */
+function pop() { const c = clips, s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime; s.buffer = c.pops[(Math.random() * c.pops.length) | 0]; s.playbackRate.value = 0.85 + Math.random() * 0.3; g.gain.value = RUN_GAIN * (0.5 + Math.random() * 0.5); s.connect(g).connect(eng2.bus); s.start(t); }
+/** Into the pull, or straight into the cruise if the car is already near top speed. */
+function onGas(frac) { const c = clips, e = eng2; if (frac > 0.92) { voiceOf(c.top, 0, RUN_GAIN, true, 0.12); e.state = 'top'; } else { voiceOf(c.run, PULL[0] + frac * (TOP_IN - PULL[0]), RUN_GAIN, false); e.state = 'pull'; } }
+/** on: Kai is driving. gas: the throttle is down. frac: how far from cruising to top speed the car is, 0..1. air: the wheels are off the snow. */
+function engine(on, gas = false, frac = 0, air = false) {
   if (!ac || ac.state !== 'running' || !clips) return false; // false: play the synthesised engine instead
-  if (!eng2) { eng2 = { bus: ac.createGain(), state: 'off', v: null }; eng2.bus.gain.value = 0.65; eng2.bus.connect(sfx); }
-  const e = eng2, c = clips; e.bus.gain.setTargetAtTime(0.65, ac.currentTime, 0.05); 
+  if (!eng2) { eng2 = { bus: ac.createGain(), state: 'off', v: null, popT: 0 }; eng2.bus.gain.value = 0.65; eng2.bus.connect(sfx); eng2.road = road(); }
+  const e = eng2, c = clips, t = ac.currentTime; e.bus.gain.setTargetAtTime(0.65, t, 0.05);
+  const v = on ? frac : 0; e.road.tyre.g.gain.setTargetAtTime(on && !air ? 0.05 + 0.22 * v : 0, t, 0.15); e.road.tyre.fl.frequency.setTargetAtTime(180 + 260 * v, t, 0.2); e.road.wind.g.gain.setTargetAtTime(on ? 0.02 + 0.18 * v * v : 0, t, 0.3); e.road.wind.fl.frequency.setTargetAtTime(700 + 900 * v, t, 0.3);
   if (!on) { if (e.state !== 'off') { voiceOf(c.idle, 0, 0, true); e.state = 'off'; } return true; }
   if (e.state === 'off') { voiceOf(c.start, 0, 1, false); e.state = 'start'; return true; }
-  if (e.state === 'start') { if (at() >= CATCH) { if (gas) { voiceOf(c.run, PULL[0], RUN_GAIN, false); e.state = 'pull'; } else { voiceOf(c.idle, CATCH, 1, true); e.state = 'idle'; } } return true; } // the idle loop picks up where the start leaves off
-  if (gas && (e.state === 'idle' || e.state === 'lift')) { voiceOf(c.run, PULL[0] + Math.min(0.9, frac) * (PULL[1] - PULL[0]), RUN_GAIN, false); e.state = 'pull'; return true; } // back on the gas: into the pull at about this speed
-  if (!gas && (e.state === 'pull' || e.state === 'top')) { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; return true; }
-  if (e.state === 'pull' && at() >= TOP_IN) { voiceOf(c.top, c.top.entry, RUN_GAIN, true); e.state = 'top'; } // flat out at the top of third: hold it there, before the limiter
+  if (e.state === 'start') { if (at() >= CATCH) { if (gas) onGas(frac); else { voiceOf(c.idle, CATCH, 1, true); e.state = 'idle'; } } return true; } // the idle loop picks up where the start leaves off
+  if (air && e.state !== 'air') { voiceOf(c.limit, 0, RUN_GAIN, true, 0.04); e.state = 'air'; e.popT = t + 0.05; return true; } // off a jump: nothing to push against, so it bangs off the limiter
+  if (e.state === 'air') {
+    if (air) { if (t >= e.popT) { pop(); e.popT = t + 0.05 + Math.random() * 0.11; } return true; } // and pops, quick and ragged
+    if (gas) onGas(frac); else { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; } return true; // landed
+  }
+  if (gas && (e.state === 'idle' || e.state === 'lift')) { onGas(Math.min(0.9, frac)); return true; } // back on the gas: into the pull at about this speed
+  if (!gas && (e.state === 'pull' || e.state === 'shift' || e.state === 'top')) { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; return true; }
+  if (e.state === 'pull' && at() >= TOP_IN) { voiceOf(c.run, SHIFT[0], RUN_GAIN, false, 0.05); e.state = 'shift'; } // near the top of third: change up
+  if (e.state === 'shift' && at() >= SHIFT[1]) { voiceOf(c.top, 0, RUN_GAIN, true, 0.12); e.state = 'top'; } // and cruise
   if (e.state === 'lift' && at() >= SETTLE) { voiceOf(c.idle, 0, 1, true); e.state = 'idle'; }
   return true;
 }
@@ -590,6 +631,8 @@ const fact = () => { if (!deck.length) { deck = [...TREE_FACTS]; for (let i = de
 /** Puts words in the rider's own speech bubble. */
 const speak = (g, text) => { g.words = { text, t: 0, life: 1.6 + text.length * 0.065 }; };
 const any = (a) => a[(Math.random() * a.length) | 0];
+const KAI_SKIER = ["SHOULD'VE MOVED!", 'BEEP BEEP!', 'I HONKED!', 'YOU WERE IN MY LANE!', 'BUMPER CARS!', 'OOPS! MY BAD!', 'TOO SLOW!', 'IS THIS A ROAD NOW?', 'NO LICENSE, NO PROBLEM!', "DON'T TELL MY MOM!", 'STRIKE!', 'SKIING IS FOR GROWN-UPS!'];
+const KAI_TREE = ['MY DAD MAKES IT LOOK EASY!', 'WHO PUT THAT TREE THERE?', 'THAT TREE CAME OUT OF NOWHERE!', 'DAD IS GONNA BE MAD...', 'CAN I TRY THAT AGAIN?', 'I WAS JUST WARMING UP!', 'NOT MY FAULT!', 'DO TREES HAVE INSURANCE?'];
 
 function newRun(seed = (Math.random() * 2 ** 31) | 0, who = {}) {
   const st = (k) => STAT[k](who.stats?.[k] ?? 5);
@@ -805,7 +848,7 @@ function useSkill(g, launch) {
   if (!canUse(g)) { fx('deny'); return; }
   const to = bound(p.x + dash * BLINK, p.z);
   if (g.skill === 'blink' && Math.abs(to - p.x) < 1) { fx('deny'); return; }
-  g.charge = Math.max(0, g.charge - SKILLS[g.skill].cost); g.on = SKILLS[g.skill].on; if (!g.on) g.cd = SKILLS[g.skill].cd; fx(g.skill);
+  g.charge = Math.max(0, g.charge - SKILLS[g.skill].cost); g.on = SKILLS[g.skill].on; if (!g.on) g.cd = SKILLS[g.skill].cd; if (g.skill !== 'motor') fx(g.skill); // the flare gun goes off when it is fired
   if (g.skill === 'blink') {
     burst(g, p.x, p.y + 0.8, p.z, 14, 5, 3, rgb(206, 176, 255)); g.slide += p.x - to; g.blink = { t: 0, from: p.x, to }; p.x = to; p.safe = Math.max(p.safe, 1.5); /* untouchable for the half-second flash and one second more */ burst(g, p.x, p.y + 0.8, p.z, 18, 6, 4, rgb(240, 226, 255)); // g.slide lets the camera glide after the rider
   } else if (g.skill === 'wave') { g.wave = { t: 0, x: p.x, z: p.z }; g.shake = 1; g.gap = Math.min(120, g.gap + 30); say(g, 'SHOCKWAVE!', 1); }
@@ -816,13 +859,16 @@ function useSkill(g, launch) {
   else if (g.skill === 'motor') { g.motor = { t: 0, x0: p.x, y0: p.y, trail: [], fl: null, plane: null, crate: null, open: 0, landed: false }; say(g, 'MOTORHEAD!', 1); }
 }
 const FLY = [40, 65, 100]; // how far past each size of kicker a rider can still be in the air
+const GUN_UP = 0.45; // seconds from pulling the flare gun to firing it
 const PLANE_V = 85, ALT = 14, CAR_TOP = 180 / MPH; // plane speed over the snow, its height, and the car's top speed
 /** Where the open lane runs at z. */
 function laneAt(g, z) { let path = g.path; for (const [lz, q] of g.lanes) { if (lz > z) break; path = q; } return mid(z) + path; }
 function motorhead(g, dt) {
   const m = g.motor, p = g.p; if (!m) return; m.t += dt; const t = m.t;
-  const s = smooth(0, 1.3, t); m.fl = { x: m.x0 + 9 * s, y: lerp(m.y0 + 1.4, hill(p.z) + 23, Math.sqrt(s)) - Math.max(0, t - 1.3) * 0.3, zr: lerp(0.6, 140, s), a: 1 - smooth(13, 17, t) }; // rises ahead of him, then hangs, drifting down
-  if (t < 1.4) { m.trail.push({ x: m.fl.x, y: m.fl.y, zr: m.fl.zr, t }); if (m.trail.length > 40) m.trail.shift(); }
+  if (t < GUN_UP) return; // pulling the flare gun out and holding it up
+  if (!m.fired) { m.fired = true; m.x0 = p.x; m.y0 = p.y; fx('motor'); g.shake = Math.max(g.shake, 0.12); }
+  const ft = t - GUN_UP, s = smooth(0, 1.3, ft); m.fl = { x: m.x0 + 0.3 + 9 * s, y: lerp(m.y0 + 2.15, hill(p.z) + 23, Math.sqrt(s)) - Math.max(0, ft - 1.3) * 0.3, zr: lerp(0.3, 140, s), a: 1 - smooth(13, 17, t) }; // leaves the muzzle, rises ahead of him, then hangs, drifting down
+  if (ft < 1.4) { m.trail.push({ x: m.fl.x, y: m.fl.y, zr: m.fl.zr, t }); if (m.trail.length > 40) m.trail.shift(); }
   if (t > 1.2 && !m.plane && !m.dropped) m.plane = { x: m.x0 - 2, y: hill(p.z) + ALT, z: p.z - 80 };
   const q = m.plane;
   if (q) {
@@ -853,7 +899,7 @@ function getIn(g, o) {
 /** The car ploughs through anything that is not a tree. */
 function slam(g, o) {
   const p = g.p, side = Math.sign(o.x - p.x) || 1, pts = { log: 20, skier: 60, moose: 80, fence: 30 }[o.type] || 10; o.hit = true; g.shake = Math.max(g.shake, 0.35); fx('slam');
-  if (o.type === 'skier') { if (o.down === undefined) bonk(g, o, 'car'); o.fling = side * 18; o.v = Math.min(o.v, 8); fx('oof', 0.9); }
+  if (o.type === 'skier') { if (o.down === undefined) bonk(g, o, 'car'); o.fling = side * 18; o.v = Math.min(o.v, 8); fx('oof', 0.9); if (Math.random() < 0.1) speak(g, any(KAI_SKIER)); }
   else if (o.type === 'moose') { o.v = side * 18; o.bolt = true; fx('bellow', 0.8); }
   else { o.gone = true; burst(g, o.x, hill(o.z) + 0.8, o.z, 10, 9, 6); burst(g, o.x, hill(o.z) + 0.8, o.z, 7, 9, 6, o.type === 'log' ? rgb(130, 88, 54) : rgb(60, 64, 74)); }
   g.score += pts; say(g, 'SLAMMED A ' + o.type.toUpperCase(), 0, pts);
@@ -989,7 +1035,7 @@ function tick(g, dt) {
     if (car && p.wipe <= 0 && dx < 0 && over < o.h) {
       if (o.type !== 'tree') { slam(g, o); continue; }
       const yaw = Math.atan2(p.vx, Math.max(8, p.v)) * 0.9 + (Math.sign(o.x - p.x) || 1) * 0.35;
-      if (wipeout(g, 'WRECKED THE CAR')) { g.objs.push({ type: 'car', wreck: true, done: true, x: p.x, z: Math.min(p.z, o.z - 2.5), r: 1, h: 1.4, yaw, at: g.t }); g.car = null; g.cd = SKILLS.motor.cd; fx('wreck'); }
+      if (wipeout(g, 'WRECKED THE CAR')) { g.objs.push({ type: 'car', wreck: true, done: true, x: p.x, z: Math.min(p.z, o.z - 2.5), r: 1, h: 1.4, yaw, at: g.t }); g.car = null; g.cd = SKILLS.motor.cd; fx('wreck'); speak(g, any(KAI_TREE)); }
       continue;
     }
     if (o.type === 'tree' && hugging(g) && p.wipe <= 0) { // nothing to hit: it has already moved
@@ -1018,7 +1064,7 @@ function tick(g, dt) {
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, feet, miles, trip, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, pressWorth, GIDDY, PLANE_V, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, feet, miles, trip, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, pressWorth, GIDDY, GUN_UP, PLANE_V, tick, total };
 })();
 const m11 = (() => {
 const { fb, rgb, mix, emit, clamp, lerp, smooth, noiseTex, rng } = m3;
@@ -2018,8 +2064,16 @@ function rider(p, ch, skin = {}, hi = 1) {
     for (const s of [-0.27, 0.27]) binding(add(add(p.bc, L, s), N, 0.008), L, N, ch.goofy ? cross(L, N) : cross(N, L), ch.bindings || 'strap', m, p.bu[1] > 0.5);
   }
 }
+const GUN = solid(244, 108, 22, 0.05, 40), GUN_DARK = solid(150, 58, 14, 0.04), MUZZLE = solid(40, 36, 34, 0);
+/** Kai's flare gun, in the hand at h, pointing up and a little ahead: a chunky orange pistol with a fat barrel. */
+function flareGun(h) {
+  const up = [0, 0.94, 0.33], fw = [0, -0.33, 0.94], top = add(h, up, 0.05);
+  tube(add(h, fw, -0.02), add(h, up, -0.09), 0.032, 0.028, GUN_DARK, 8); // grip, down into the mitten
+  tube(top, add(top, up, 0.24), 0.05, 0.046, GUN, 12); blob(add(top, fw, -0.03), [1, 0, 0], up, fw, 0.045, 0.06, 0.05, GUN, 10, 6); // barrel and breech
+  blob(add(top, up, 0.245), [1, 0, 0], fw, up, 0.04, 0.04, 0.008, MUZZLE, 10, 4); // the open muzzle
+}
 
-return { add, sub, dot, cross, norm, mixv, begin, place, mesh, scaled, loft, tube, blob, ball, sheet, shell, goggles, plank, binding, style, flush, solid, setTexture, MAT, CHARACTERS, joint, STAND, POWER, TPOSE, ridePose, goofy, lerpPose, wings, rider };
+return { add, sub, dot, cross, norm, mixv, begin, place, mesh, scaled, loft, tube, blob, ball, sheet, shell, goggles, plank, binding, style, flush, solid, setTexture, MAT, CHARACTERS, joint, STAND, POWER, TPOSE, ridePose, goofy, lerpPose, wings, rider, flareGun };
 })();
 const m27 = (() => {
 const { fb, rgb, lerp, clamp, noiseTex, rng, bake } = m3;
@@ -2836,9 +2890,9 @@ return { rear };
 const m32 = (() => {
 const { fb, ease, rgb, mix, emit, clamp, lerp, smooth, noiseTex, sprite, soft, rng } = m3;
 const { summit } = m2;
-const { feet, MPH, hill, mid, halfW, steep, ridgeW, stageOf, STAGE } = m4;
+const { feet, MPH, hill, mid, halfW, steep, ridgeW, stageOf, STAGE, GUN_UP } = m4;
 const { SPR } = m27;
-const { STAND, TPOSE, ridePose, lerpPose, goofy, wings, CHARACTERS } = m28;
+const { STAND, TPOSE, ridePose, lerpPose, goofy, wings, flareGun, CHARACTERS } = m28;
 const { figure, put, heroPose, riding, known, thing } = m30;
 const { mustang, hercules, crate, FLARE } = m33;
 const { rear } = m34;
@@ -3072,7 +3126,7 @@ function scene(cam, g, o) {
       if (q.say && !q.quiet && q.z - p.z < (down ? 42 : 34) && q.z > p.z + 2) talk.push([q.say, x, y - (down ? 1.3 : 2.1) * k - 8, down ? GOLD : WHITE]);
     }
   }
-  lines = talk; const w = g.words, k = cam.f / (p.z - cam.z); bubble = w ? { text: w.text, f: Math.min(1, w.t * 8, (w.life - w.t) * 6), x: cam.cx + (p.x - cam.x) * k, y: cam.gy + (cam.y - p.y) * k, k } : null;
+  lines = talk; const w = g.words, k = cam.f / (p.z - cam.z); bubble = w ? { text: w.text, f: Math.min(1, w.t * 8, (w.life - w.t) * 6), x: cam.cx + (p.x - cam.x) * k, y: cam.gy + (cam.y - p.y) * k, k, car: !!g.car && p.wipe <= 0 } : null;
 }
 let bubble = null, lines = [], torn = []; // what skiers are saying, and trees with snow blowing off them
 /** Drawn after the light is applied, so it stays readable at night. */
@@ -3089,11 +3143,11 @@ function speech() {
 /** Splits a fact into lines that fit beside the rider. */
 function factLines(s, w) { const out = ['']; for (const word of s.split(' ')) { const l = out[out.length - 1]; if (l && tinyW(l + ' ' + word) > w) out.push(word); else out[out.length - 1] = l ? l + ' ' + word : word; } return out; }
 /** The rider's own speech bubble, beside them so the way ahead stays clear. */
-function balloon({ text, f, x, y, k }) {
-  if (f <= 0) return; const gap = 0.62 * k, room = x - gap - 10, ls = factLines(text, Math.min(96, room - 14)), w = Math.max(...ls.map(tinyW)) + 12, h = ls.length * 8 + 8, X = Math.max(4, Math.round(x - gap - 7 - w)), Y = Math.round(y - 1.35 * k - h / 2), white = rgb(236, 242, 246), ink = rgb(22, 32, 62), a = f * 256 | 0;
+function balloon({ text, f, x, y, k, car }) { // in the car: above it, pointing down at it
+  if (f <= 0) return; const gap = 0.62 * k, room = car ? 130 : x - gap - 10, ls = factLines(text, Math.min(car ? 120 : 96, room - 14)), w = Math.max(...ls.map(tinyW)) + 12, h = ls.length * 8 + 8, X = car ? clamp(Math.round(x - w / 2), 4, fb.w - w - 4) : Math.max(4, Math.round(x - gap - 7 - w)), Y = car ? Math.round(y - 1.9 * k - h - 8) : Math.round(y - 1.35 * k - h / 2), white = rgb(236, 242, 246), ink = rgb(22, 32, 62), a = f * 256 | 0;
   const dot = (u, v, c) => { if (u >= 0 && v >= 0 && u < fb.w && v < fb.h) { const i = v * fb.w + u; fb.px[i] = mix(fb.px[i], c, a); } };
-  const inside = (i, j) => i >= 0 && j >= 0 && i < w && j < h && Math.min(i, w - 1 - i) + Math.min(j, h - 1 - j) > 2, tail = (i, j) => i >= w && i < w + 7 && Math.abs(j - h / 2 - (i - w) * 0.35) < (7 - (i - w)) * 0.5, on = (i, j) => inside(i, j) || tail(i, j);
-  for (let j = -1; j <= h; j++) for (let i = -1; i <= w + 7; i++) if (on(i, j)) dot(X + i, Y + j, white); else if (on(i + 1, j) || on(i - 1, j) || on(i, j + 1) || on(i, j - 1)) dot(X + i, Y + j, ink);
+  const inside = (i, j) => i >= 0 && j >= 0 && i < w && j < h && Math.min(i, w - 1 - i) + Math.min(j, h - 1 - j) > 2, tail = car ? (i, j) => j >= h && j < h + 7 && Math.abs(i - (x - X) + (j - h) * 0.2) < (7 - (j - h)) * 0.5 : (i, j) => i >= w && i < w + 7 && Math.abs(j - h / 2 - (i - w) * 0.35) < (7 - (i - w)) * 0.5, on = (i, j) => inside(i, j) || tail(i, j);
+  for (let j = -1; j <= h + 7; j++) for (let i = -1; i <= w + 7; i++) if (on(i, j)) dot(X + i, Y + j, white); else if (on(i + 1, j) || on(i - 1, j) || on(i, j + 1) || on(i, j - 1)) dot(X + i, Y + j, ink);
   if (f > 0.5) ls.forEach((l, i) => tiny(l, X + w / 2, Y + 5 + i * 8, [ink], true));
 }
 
@@ -3123,10 +3177,12 @@ function player(cam, g, o) {
     tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - (ch.goofy ? -1 : 1) * (0.1 * bl + 0.6 * g.pr) + 0.3 * (1 - bl) + p.lean * 0.35 + Math.sin(g.t * 27) * g.wob * 0.4, lean: p.lean + Math.sin(g.t * 21) * g.wob * 0.38 + (Math.sin(g.t * 5.3) * 0.3 + Math.sin(g.t * 17) * 0.1) * g.dizzy, flip: p.flip + pitch + pop, com: 0.75 * clamp(up * 2, 0, 1), s: lerp((ch.size || 1) * (star ? 1 : 0.92), s, bl) };
   }
   if (g.car && p.wipe <= 0) return driving(cam, g, k, X, gy, up, pitch);
+  const gun = g.motor && p.wipe <= 0 && g.motor.t < GUN_UP + 0.8 ? smooth(0, 0.3, g.motor.t) * (1 - smooth(GUN_UP + 0.5, GUN_UP + 0.8, g.motor.t)) : 0; // MOTORHEAD: the flare gun comes out, goes up, fires and is put away
+  if (gun > 0) { const kick = g.motor.t > GUN_UP ? Math.exp(-(g.motor.t - GUN_UP) * 14) * 0.12 : 0; pose = { ...pose, hr: [lerp(pose.hr[0], 0.24, gun), lerp(pose.hr[1], 1.92 - kick, gun), lerp(pose.hr[2], 0.1 - kick, gun)] }; }
   if (o.tee) { pose = riding(TPOSE); tr.lean = 0; } pose.fly = bl * clamp(p.v / 30, 0, 1) + (1 - bl) * 0.2;
   const title = bl === 0, beat = title ? Math.floor(o.t * 12) / 12 : g.t, key = title ? [o.char, beat, cam.x.toFixed(4), cam.cx, cam.gy, cam.f, fb.w, fb.h, lightKey].join() : '';
   let a = title && key === still.key ? still.a : null;
-  if (!a) a = figure(cam, ch, tr, pose, beat, { rim: mix(col(L.glow), rgb(255, 255, 255), L.night > 0.5 ? 60 : 100), side: L.sx > 0.5 ? 1 : -1, shine: 0.05 + L.night * 0.07 }, { wind: beat * (title ? 5 : 8 + p.v * 0.35), dark: !ch.unlocked, more: g.skill === 'angel' && g.on > 0 ? () => wings(pose, smooth(4.5, 4.1, g.on) * smooth(0, 0.3, g.on), g.t, clamp(p.vx / 12, -1, 1)) : null });
+  if (!a) a = figure(cam, ch, tr, pose, beat, { rim: mix(col(L.glow), rgb(255, 255, 255), L.night > 0.5 ? 60 : 100), side: L.sx > 0.5 ? 1 : -1, shine: 0.05 + L.night * 0.07 }, { wind: beat * (title ? 5 : 8 + p.v * 0.35), dark: !ch.unlocked, more: g.skill === 'angel' && g.on > 0 ? () => wings(pose, smooth(4.5, 4.1, g.on) * smooth(0, 0.3, g.on), g.t, clamp(p.vx / 12, -1, 1)) : gun > 0.25 ? () => flareGun(pose.hr) : null });
   if (title) still = { key, a }; shape = a; if (!a) return;
   if (bl > 0.3) shadow(X, gy, 0.62 * k / (1 + up * 0.14), 0.17 * k / (1 + up * 0.14), rgb(52, 80, 160), 170 / (1 + up * 0.3)); // where you would land
   const feet = cam.gy + (cam.y - p.y) * k, snow = bare.px.length === fb.px.length && L.snow > 0; if (L.ink > 0.02) cast(cam, p.x, p.z, 1.1, 2.1, Math.max(0, up), (u, h) => { const x = X + u * k - a.ox | 0, y = feet - h * k - a.oy | 0; return x >= 0 && x < a.W && y >= 0 && y < a.H && a.px[y * a.W + x]; }, (i, f) => { const q = mix(fb.px[i], rgb(56, 82, 178), f); fb.px[i] = q; if (snow) bare.px[i] = q; });
@@ -3143,9 +3199,18 @@ function airDrop(cam, g) {
   if (q && q.z - 15 - cam.z > 1 && q.z - cam.z < 700) {
     const dz = q.z - cam.z, sz = dz + 1, h = hill(q.z), k = cam.f / sz, gy = cam.gy + (cam.y - h) * k, deep = Math.min(cam.f / 3, (cam.y - h) * cam.f / (sz * sz)); // how tall a metre along the snow is there
     if (L.ink > 0.02 && sz > 3 && sz < 160) { const f = 130 * L.ink * (1 - fogAt(sz) / 256); shadow(cam.cx + (q.x - cam.x) * k, gy, 20 * k, 2 * deep, rgb(70, 100, 176), f); shadow(cam.cx + (q.x - cam.x) * k, gy, 1.9 * k, 15 * deep, rgb(70, 100, 176), f); }
-    put(hazed(thing(cam, { x: q.x, y: q.y, z: q.z }, () => hercules(g.t, m.open), lit()), fogAt(dz * 0.55)));
+    put(hazed(chunky(thing(cam, { x: q.x, y: q.y, z: q.z }, () => hercules(g.t, m.open), lit()), Math.min(3, Math.round(30 * k / 90))), fogAt(dz * 0.55))); // coarse pixels and stepped colours, like the tree sprites
   }
   if (c && c.z - cam.z > 2) put(hazed(thing(cam, { x: c.x, y: c.y, z: c.z }, () => crate(c.chute, Math.sin(c.t * 1.7) * 0.12 * c.chute), lit()), fogAt((c.z - cam.z) * 0.45)));
+}
+/** Coarsens a painted frame to B-pixel blocks with stepped colours, so a big model matches the pixel-art sprites around it. */
+function chunky(a, B) {
+  if (!a || B < 2) return a; const { px, W, H } = a, q = (c) => Math.min(255, Math.round(c / 18) * 18);
+  for (let y = 0; y < H; y += B) for (let x = 0; x < W; x += B) {
+    const c = px[Math.min(H - 1, y + (B >> 1)) * W + Math.min(W - 1, x + (B >> 1))], v = c ? ((c & 0xff000000) | (q((c >> 16) & 255) << 16) | (q((c >> 8) & 255) << 8) | q(c & 255)) >>> 0 : 0;
+    for (let j = y; j < Math.min(H, y + B); j++) px.fill(v, j * W + x, j * W + Math.min(W, x + B));
+  }
+  return a;
 }
 /** Smoke rising from a point on the snow and leaning downwind. */
 function fume(cam, x, z, t, wind, a0, c0, c1, tall, clipY) {
@@ -3167,7 +3232,7 @@ function parked(cam, g, q, k, x, y, dz, clipY, fog) {
 /** Kai at the wheel. */
 function driving(cam, g, k, X, gy, up, pitch) {
   const p = g.p, at = { x: p.x, y: p.y + Math.sin(g.t * 37) * 0.008 * clamp(p.v / 30, 0, 1), z: p.z, yaw: Math.atan2(p.vx - g.wind, Math.max(8, p.v)) * 0.9, lean: -clamp(p.vx / 70, -0.1, 0.1), flip: pitch + (p.air ? clamp(-p.vy * 0.02, -0.3, 0.3) : 0), com: 0.5 };
-  const a = thing(cam, at, () => mustang({ spin: p.z / 0.35, kai: true, brake: g.car.thr < -0.3, sig: g.car.sig, lit: g.car.blink % 0.75 < 0.375 ? Math.min(3, Math.floor(g.car.blink % 0.75 / 0.07) + 1) : 0 }), lit()); shape = a; if (!a) return;
+  const a = thing(cam, at, () => mustang({ spin: p.z / 0.35, brake: g.car.thr < -0.3, sig: g.car.sig, lit: g.car.blink % 0.75 < 0.375 ? Math.min(3, Math.floor(g.car.blink % 0.75 / 0.07) + 1) : 0 }), lit()); shape = a; if (!a) return;
   const sh = 1 + up * 0.14; shadow(X, gy, 1.3 * k / sh, 0.42 * k / sh, rgb(52, 80, 160), 170 / (1 + up * 0.3));
   const feet = cam.gy + (cam.y - p.y) * k; if (L.ink > 0.02) cast(cam, p.x, p.z, 1.3, 1.45, Math.max(0, up), (u, h) => { const x = X + u * k - a.ox | 0, y = feet - h * k - a.oy | 0; return x >= 0 && x < a.W && y >= 0 && y < a.H && a.px[y * a.W + x]; });
   put(a, 1);
@@ -3176,11 +3241,30 @@ function driving(cam, g, k, X, gy, up, pitch) {
 function dropLight(cam, g) {
   const m = g.motor, p = g.p, W = fb.w, H = fb.h, u = Math.min(W, H * 1.6) / 800;
   const scr = (x, y, z) => { const d = z - cam.z; if (d < 1) return null; const s = cam.f / d; return [cam.cx + (x - cam.x) * s, cam.gy + (cam.y - y) * s, s]; };
-  if (m && m.fl && m.fl.a > 0) {
-    for (const q of m.trail) { const f = 1 - smooth(0, 3.5, m.t - q.t), s = scr(q.x, q.y, p.z + q.zr); if (s && f > 0) soft(s[0], s[1], (0.4 + (m.t - q.t) * 0.5) * s[2] + 1, (0.4 + (m.t - q.t) * 0.5) * s[2] + 1, rgb(236, 226, 230), 110 * f); }
-    const s = scr(m.fl.x, m.fl.y, p.z + m.fl.zr); if (s) { const a = m.fl.a * (0.8 + 0.2 * Math.sin(g.t * 31) * Math.sin(g.t * 17)), r = 30 * u; halo(s[0], s[1], r, r, 255, 70, 50, 0.7 * a); halo(s[0], s[1], r * 0.35, r * 0.35, 255, 200, 170, a); for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const x = Math.round(s[0]) + i, y = Math.round(s[1]) + j; if (x >= 0 && y >= 0 && x < W && y < H) fb.px[y * W + x] = emit(mix(fb.px[y * W + x], rgb(255, 250, 240), a * 256 | 0), a); } }
+  if (m && m.fl && m.fl.a > 0) { // drawn like pixel art: hard blocks, stepped colours and a checkerboard for fading, not soft glows
+    const B = Math.max(2, Math.round(2 * u)), snap = (v) => Math.round(v / B) * B;
+    for (const q of m.trail) {
+      const age = m.t - q.t, f = 1 - smooth(0, 3.5, age), s = scr(q.x, q.y, p.z + q.zr); if (!s || f <= 0) continue;
+      const c = age < 0.25 ? rgb(255, 236, 170) : age < 0.9 ? rgb(255, 150, 140) : age < 2 ? rgb(236, 206, 214) : rgb(214, 214, 232), r = Math.max(B, snap((0.35 + age * 0.45) * s[2] + 1));
+      pix(snap(s[0]), snap(s[1]), r, c, f > 0.66 ? 3 : f > 0.33 ? 2 : 1, B);
+    }
+    const s = scr(m.fl.x, m.fl.y, p.z + m.fl.zr); if (s) {
+      const a = m.fl.a, flick = Math.sin(g.t * 31) * Math.sin(g.t * 17) > 0, X = snap(s[0]), Y = snap(s[1]), R = Math.round(7 * u + 2) * B;
+      if (a > 0.05) { pix(X, Y, R, rgb(255, 60, 50), a > 0.6 ? 1 : 0, B, true); pix(X, Y, R * 0.62, rgb(255, 120, 60), a > 0.4 ? 2 : 1, B, true); pix(X, Y, R * 0.34, rgb(255, 214, 150), 3, B, true); pix(X, Y, B * 1.5, rgb(255, 255, 240), 3, B, true); }
+      const arm = (flick ? 1.25 : 1) * R * 0.9; for (let k = B * 2; k < arm; k += B) { const t = k / arm > 0.6 ? 1 : 2; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) pix(X + dx * k, Y + dy * k, B, rgb(255, 236, 200), t, B); } // a twinkling cross
+    }
   }
+
   for (const q of g.objs) if (q.type === 'car' && !q.wreck) { const f = at3(q, FLARE), s = scr(f[0], hill(f[2]) + f[1], f[2]); if (!s || f[2] - cam.z > VIEW) continue; const a = (0.75 + 0.25 * Math.sin(g.t * 23) * Math.sin(g.t * 9)) * (1 - fogAt(f[2] - cam.z) / 300), r = Math.max(3, 1.4 * s[2]); halo(s[0], s[1], r, r, 255, 60, 50, 0.8 * a); halo(s[0], s[1], r * 0.25 + 1, r * 0.25 + 1, 255, 230, 200, a); }
+}
+/** A pixel-art blob: a diamond (round: an octagon) of size r on a B-pixel grid, solid (level 3), checkered (2) or sparse (1). */
+function pix(x, y, r, c, level, B, round = false) {
+  if (level <= 0) return; const h = r / 2;
+  for (let j = -h; j < h; j += B) for (let i = -h; i < h; i += B) {
+    const u = Math.abs(i + B / 2) / h, v = Math.abs(j + B / 2) / h; if (round ? Math.max(u, v) * 0.8 + Math.min(u, v) * 0.45 > 1 : u + v > 1.15) continue;
+    const cx = Math.round((x + i) / B), cy = Math.round((y + j) / B); if (level === 2 && (cx + cy) % 2) continue; if (level === 1 && (cx % 2 || cy % 2)) continue;
+    for (let b = 0; b < B; b++) for (let a = 0; a < B; a++) { const X = (x + i + a) | 0, Y = (y + j + b) | 0; if (X >= 0 && Y >= 0 && X < fb.w && Y < fb.h) fb.px[Y * fb.w + X] = c; }
+  }
 }
 const ghost = (a, dx, c, f) => { for (let y = Math.max(0, -a.oy); y < Math.min(a.H, fb.h - a.oy); y++) for (let x = 0; x < a.W; x++) { const X = x + a.ox + dx; if (a.px[y * a.W + x] && X >= 0 && X < fb.w) { const k = (y + a.oy) * fb.w + X; fb.px[k] = mix(fb.px[k], c, f); } } };
 
@@ -3747,6 +3831,7 @@ function update(dt) {
   } else if (S.mode === 'run') {
     holdTee(dt);
     tick(g, dt); const near = clamp(1 - g.gap / 90, 0, 1);
+    { const c = g.car && p.wipe <= 0, acc = c && !p.air ? (p.v - (S.pv ?? p.v)) / dt : 0; S.pv = p.v; S.rush = lerp(S.rush || 0, c ? Math.min(1, clamp(acc / 12, 0, 1) * 0.45 + smooth(105, 180, p.v * MPH) * 0.75) : 0, 1 - Math.exp(-3 * dt)); } // the car's rush: speeding up, and more so near top speed
     ambience(0.12 + near * near * 0.7, p.v / 40, p.air ? 0 : Math.min(1, Math.abs(p.vx - g.wind) / 12), near, 1, stageOf(p.z), smooth(0, 220, Math.max(0, p.z) % STAGE));
     if (g.dead) { go('buried'); play('none'); fx('buried'); }
     engines(g);
@@ -3762,10 +3847,18 @@ function engines(g) {
   if (c && S.gear && n > S.gear && load > 0.5 && engineState() === 'off') fx('shift'); // the recording has its own shifts S.gear = c ? n : 0;
   const q = g.motor?.plane; let loud = 0, pitch = 1;
   if (q) { const dz = q.z - p.z, d = Math.hypot(q.x - p.x, q.y - p.y, dz); loud = Math.min(1, 1.6 / (1 + d / 30)) * smooth(0, 1.5, g.motor.t - 1.2); pitch = 343 / (343 + (PLANE_V - p.v) * dz / d); } // higher coming in, lower going away
-  const real = engine(c, c && g.car.thr > 0.3, clamp((mph - 95) / 85, 0, 1)); // 95 to 180 MPH // the recordings, once they are ready
+  const real = engine(c, c && g.car.thr > 0.3, clamp((mph - 95) / 85, 0, 1), c && p.air && p.y - worldY(p.z) > 0.4); // 95 to 180 MPH // the recordings, once they are ready
   motors(c && !real ? 1 : 0, rpm, load, loud, pitch);
 }
 
+/** Speed lines: hard white streaks shooting out from the middle of the screen toward the edges, more and longer the harder the car goes. */
+function speedLines(r) {
+  if (r < 0.05) return; const W = fb.w, H = fb.h, cx = W / 2, cy = H * 0.46, R = Math.hypot(W, H) / 2, n = Math.round(6 + 34 * r), B = W > 700 ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, r0 = R * (0.5 + Math.random() * 0.3), len = R * (0.12 + 0.35 * r) * (0.5 + Math.random() * 0.5), c = Math.random() < 0.5 ? rgb(255, 255, 255) : rgb(120, 150, 214) /* white shows on the sky, blue on the snow */, dx = Math.cos(a), dy = Math.sin(a) * 0.8;
+    for (let d = 0; d < len; d += B) { const x = Math.round((cx + dx * (r0 + d)) / B) * B, y = Math.round((cy + dy * (r0 + d)) / B) * B, f = d / len, al = (f < 0.5 ? f * 2 : 1) * (0.35 + 0.45 * r); if (x < 0 || y < 0 || x >= W - B || y >= H - B) break; for (let j = 0; j < B; j++) for (let k = 0; k < B; k++) { const q = (y + j) * W + x + k; fb.px[q] = mix(fb.px[q], c, al * 256 | 0); } }
+  }
+}
 function draw() {
   const g = S.g, W = fb.w, H = fb.h, t = S.mt; btns = []; S.list = null;
   const blend = S.mode === 'title' ? 0 : S.mode === 'intro' ? smooth(0.35, 2.1, t) : 1, pose = S.mode === 'title' ? 0 : S.mode === 'intro' ? smooth(0.75, 1.6, t) : 1;
@@ -3779,7 +3872,7 @@ function draw() {
   if (!over) ground(cam, g); if (!over) keepGround(); if (!over) scene(cam, g, { char: S.char, pose, t: S.t, tee: S.mode === 'run' && input.tee > 0 });
   let av = 0;
   if (S.mode === 'intro') av = 0.17 * smooth(0.9, 1.7, t) * (1 - smooth(2.3, 3.4, t)); else if (S.mode === 'run') av = 0.34 * Math.pow(clamp(1 - g.gap / 32, 0, 1), 1.2); else if (S.mode === 'buried') av = lerp(0.34, 1.05, smooth(0, 1.3, t)); else if (over) av = 1.05 * (1 - smooth(0.1, 1.5, S.t - (S.ended ?? -9)));
-  avalanche(av, S.t); grade(cam); if (S.mode === 'run') skillLight(cam, g, save.shake && !S.menu);
+  avalanche(av, S.t); grade(cam); if (S.mode === 'run') skillLight(cam, g, save.shake && !S.menu); if (S.mode === 'run' && !S.menu && save.shake) speedLines(S.rush || 0);
   if (S.mode !== 'over') { billows(S.t); speech(); snowfall(S.t, S.mode === 'run' ? g.p.v : 2); }
   if (post) { // how much of the sun is in view: peaks, trees and the rider can all get in its way
     const l = lightInfo(cam), cx0 = l.sun[0] * W, cy0 = l.sun[1] * H; let n = 0; for (let i = 0; i < 25; i++) { const X = cx0 + (i % 5 - 2) * 3 | 0, Y = cy0 + ((i / 5 | 0) - 2) * 3 | 0; if (X >= 0 && Y >= 0 && X < W && Y < H && fb.px[Y * W + X] >>> 24 < 250) n++; }
@@ -3793,7 +3886,7 @@ function draw() {
 /** Settings for the lighting pass, from what is happening in the run. */
 function finish_(cam) {
   const g = S.g, p = g.p, l = lightInfo(cam), run = S.mode === 'run' && !S.menu, v = run ? p.v * MPH : 0, calm = !save.shake, title = S.mode === 'title' || S.mode === 'intro';
-  return { ...l, t: S.t, thr: 0.93, amt: 0.1, bloom: 0.42, rays: l.rays * (title ? 1 : 0.8), flare: S.glare * l.flare * (title ? 0.9 : 0.7) * (S.mode === 'over' ? 0 : 1), speed: calm ? 0 : smooth(62, 150, v) * 0.85 + (run && p.air ? 0.06 : 0), kick: calm ? 0 : Math.min(1, (run ? g.shake * 1.1 + g.wob * 0.5 : 0) + (S.mode === 'intro' ? 0.5 * smooth(0, 0.1, S.mt) * (1 - smooth(0.6, 1.8, S.mt)) : 0)), vig: lerp(0.32, 0.5, l.night), danger: run ? 0.5 * Math.pow(clamp(1 - g.gap / 40, 0, 1), 1.5) * (0.75 + 0.25 * Math.sin(S.t * 9)) : 0, tint: [0.75, 0.04, 0.06] };
+  return { ...l, t: S.t, thr: 0.93, amt: 0.1, bloom: 0.42, rays: l.rays * (title ? 1 : 0.8), flare: S.glare * l.flare * (title ? 0.9 : 0.7) * (S.mode === 'over' ? 0 : 1), speed: calm ? 0 : smooth(62, 150, v) * 0.85 + (run && p.air ? 0.06 : 0) + (run ? (S.rush || 0) * 0.9 : 0), kick: calm ? 0 : Math.min(1, (run ? g.shake * 1.1 + g.wob * 0.5 : 0) + (S.mode === 'intro' ? 0.5 * smooth(0, 0.1, S.mt) * (1 - smooth(0.6, 1.8, S.mt)) : 0)), vig: lerp(0.32, 0.5, l.night) + (run && !calm ? (S.rush || 0) * 0.45 : 0), danger: run ? 0.5 * Math.pow(clamp(1 - g.gap / 40, 0, 1), 1.5) * (0.75 + 0.25 * Math.sin(S.t * 9)) : 0, tint: [0.75, 0.04, 0.06] };
 }
 const hit = (b, [x, y]) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 const overDoll = (q) => S.mode === 'title' && !S.menu && S.card && S.cardT > 0.9 && doll.box && hit(doll.box, q);
