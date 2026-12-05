@@ -2730,15 +2730,15 @@ function cabin(a, b) {
 }
 
 let spin = 0, kai = false, brake = false, sig = 0, lit = 0;
-const WHITE = [240, 242, 246];
-const paint = { spec: 70, f: (u, v) => (v < 0.31 && u > REAR + 0.02 ? set(22, 22, 26) : set(...WHITE)) }; // black side skirts
+const BODY = [222, 26, 28]; // Ford's Race Red
+const paint = { spec: 70, f: (u, v) => (v < 0.31 && u > REAR + 0.02 ? set(22, 22, 26) : set(...BODY)) }; // black side skirts
 const glass = { spec: 90, f: (u, v) => {
   const rear = v < -0.58 && v > -1.66 && Math.abs(u - 0.5) < 0.33, side = v > -1.2 && v < 0.5 && (v > -0.95 ? Math.abs(u - 0.5) > 0.3 : Math.abs(u - 0.5) > 0.38), front = v > 0.3 && Math.abs(u - 0.5) < 0.42;
   if (rear && v > -0.625 && Math.abs(u - 0.5) < 0.11) return set(230, 30, 36); // third brake light
   if (kai && rear && ((u - 0.36) / 0.085) ** 2 + ((v + 0.83) / 0.2) ** 2 < 1) return v > -0.78 && u < 0.36 ? set(206, 232, 255) : set(140, 190, 238); // the back of Kai's helmet through the glass
-  if (rear || side || front) set(30, 34, 44); else set(...WHITE);
+  if (rear || side || front) set(30, 34, 44); else set(...BODY);
 } };
-const BLACK = flat(20, 20, 24), CARBON = { spec: 40, f: (u, v) => { const k = (Math.floor(u * 40) + Math.floor(v * 40)) & 1 ? 1 : 0.8; set(30 * k, 31 * k, 36 * k); } };
+const BLACK = flat(20, 20, 24);
 const TIRE = flat(24, 24, 27), RIM = { spec: 30, f: (u, v) => (v > 0.85 ? set(46, 46, 52) : Math.cos((u + spin) * 5) > 0.25 ? set(58, 60, 66) : set(12, 12, 15)) };
 const TAIL = () => (brake ? flat(255, 60, 60, { glow: true, line: false }) : flat(226, 28, 38, { glow: true, line: false }));
 const AMBER = flat(255, 160, 30, { glow: true, line: false }), UNLIT = flat(48, 10, 14, { line: false }), DRL = flat(250, 252, 255, { glow: true, line: false }), TIP = flat(70, 72, 78, { spec: 80 }), REFLECT = flat(170, 24, 28, { line: false }), CHROME = flat(150, 154, 164, { spec: 120, line: false });
@@ -2759,22 +2759,21 @@ function mustang(o = {}) {
   for (const x of [-TRACK, TRACK]) for (const z of [-AXLE, AXLE]) wheel(x, z);
   const tail = TAIL();
   for (const s of [-1, 1]) {
-    blob([s * 0.62, 0.845, REAR - 0.005], X, Y, Z, 0.21, 0.068, 0.03, BLACK, 12, 6);
-    for (let i = 0; i < 3; i++) { const x = s * (0.48 + i * 0.1); tube([x, 0.795, REAR - 0.03], [x + s * 0.028, 0.892, REAR - 0.03], 0.024, 0.024, s !== sig ? tail : i < lit ? flat(255, 150, 90, { glow: true, line: false }) : UNLIT, 6, 0.4); } // signalling: the bars light one after another, inside out
-    tube([s * 0.42, 0.985, -2.0], [s * 0.42, 1.22, -2.12], 0.024, 0.02, BLACK, 6); // wing posts
-    blob([s * 0.97, 1.235, -2.14], X, Y, Z, 0.016, 0.1, 0.21, BLACK, 8, 6); // end plates
+    blob([s * 0.6, 0.83, REAR - 0.005], X, Y, Z, 0.2, 0.105, 0.03, BLACK, 12, 6);
+    for (let i = 0; i < 3; i++) { const x = s * (0.47 + i * 0.1); tube([x, 0.75, REAR - 0.03], [x - s * 0.02, 0.91, REAR - 0.03], 0.026, 0.026, s !== sig ? tail : i < lit ? flat(255, 150, 90, { glow: true, line: false }) : UNLIT, 6, 0.4); } // signalling: the bars light one after another, inside out
     tube([s * 0.56, 0.46, REAR - 0.01], [s * 0.8, 0.46, REAR + 0.04], 0.013, 0.013, REFLECT, 5);
     for (const x of [0.6, 0.73]) { tube([s * x, 0.31, REAR + 0.1], [s * x, 0.31, REAR - 0.07], 0.045, 0.045, TIP, 8); ball([s * x, 0.31, REAR - 0.075], 0.032, BLACK, 6); }
     blob([s * 1.0, 1.06, 0.62], X, Y, Z, 0.1, 0.055, 0.075, BLACK, 8, 6); tube([s * 0.86, 1.02, 0.66], [s * 0.96, 1.05, 0.63], 0.02, 0.02, BLACK, 5); // mirrors
     for (let i = 0; i < 3; i++) tube([s * (0.5 + i * 0.09), 0.73, NOSE - 0.12 - i * 0.03], [s * (0.57 + i * 0.09), 0.735, NOSE - 0.14 - i * 0.03], 0.016, 0.016, s !== sig ? DRL : lit ? AMBER : TIP, 5); // tri-bar running lights, amber when they signal
   }
-  blob([0, 1.235, -2.12], X, Y, Z, 0.98, 0.026, 0.18, CARBON, 18, 6); // the wing
-  blob([0, 0.33, REAR + 0.02], X, Y, Z, 0.9, 0.11, 0.07, BLACK, 18, 6); // lower bumper and diffuser
-  blob([0, 0.37, REAR - 0.025], X, Y, Z, 0.36, 0.055, 0.025, flat(...WHITE, { spec: 40 }), 12, 6);
+  blob([0, 1.0, -2.3], X, norm([0, 1, -0.35]), norm([0, 0.35, 1]), 0.8, 0.022, 0.12, { spec: 70, f: () => set(...BODY) }, 18, 6); // the ducktail
+  blob([0, 0.33, REAR + 0.02], X, Y, Z, 0.9, 0.12, 0.07, BLACK, 18, 6); // lower bumper and diffuser
+  for (let i = -2; i <= 2; i++) tube([i * 0.13, 0.25, REAR + 0.02], [i * 0.13, 0.4, REAR - 0.04], 0.012, 0.012, flat(40, 40, 46), 4); // diffuser fins
   ball([0, 0.82, REAR - 0.01], 0.032, CHROME, 6);
-  blob([0, 0.6, NOSE - 0.02], X, Y, Z, 0.6, 0.15, 0.05, BLACK, 16, 6); blob([0, 0.38, NOSE - 0.03], X, Y, Z, 0.72, 0.09, 0.05, BLACK, 16, 6);
-  blob([0, 0.245, NOSE - 0.08], X, Y, Z, 0.96, 0.02, 0.2, CARBON, 18, 5);
-  for (const s of [-1, 1]) blob([s * 0.2, topY(1.55) + 0.006, 1.55], X, norm([0, 1, 0.12]), norm([0, -0.12, 1]), 0.11, 0.016, 0.3, BLACK, 10, 5); // two hood vents
+  blob([0, 0.58, NOSE - 0.02], X, Y, Z, 0.64, 0.17, 0.05, BLACK, 16, 6); blob([0, 0.66, NOSE + 0.005], X, Y, Z, 0.5, 0.07, 0.04, flat(44, 44, 50), 14, 5);
+  for (const s of [-1, 1]) blob([s * 0.7, 0.42, NOSE - 0.14], X, Y, Z, 0.13, 0.1, 0.06, BLACK, 10, 6);
+  blob([0, 0.36, NOSE - 0.03], X, Y, Z, 0.5, 0.07, 0.05, BLACK, 16, 6); blob([0, 0.245, NOSE - 0.08], X, Y, Z, 0.96, 0.02, 0.2, BLACK, 18, 5);
+  for (const s of [-1, 1]) blob([s * 0.12, topY(1.45) + 0.006, 1.45], X, norm([0, 1, 0.12]), norm([0, -0.12, 1]), 0.1, 0.016, 0.26, BLACK, 10, 5); // twin hood vents, side by side
   if (o.flare) { const f = [-1.4, 0.04, 1.8]; tube(f, add(f, [0.16, 0.02, 0.12]), 0.024, 0.024, flat(214, 36, 34), 6); ball(add(f, [0.17, 0.025, 0.13]), 0.035, flat(255, 236, 200, { glow: true, line: false }), 6); }
 }
 /** Where the road flare burns, in the car's own axes. */
