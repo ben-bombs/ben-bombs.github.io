@@ -2114,6 +2114,8 @@ const riding = (p) => ({ ...RIDING, ...p });
 const LOGO = ['.............', '.#...###...#.', '.#...#.#...#.', '.###.###.###.', '.#.#.#.#.#.#.', '.###.###.###.', '.............', '...##.#.##...', '.............'];
 /** The mark on Brooke's chest. */
 const MARK = ['.........', '.###.###.', '.#.#.#.#.', '.#.#.##..', '.###.#.#.', '.........'];
+/** Clothes worn in layers: triangles from [start, end) and their layer. Where two layers meet within WORN metres, the outer one is drawn, so a bent thigh never shows through the jacket hem. */
+const LAYER = [], WORN = 0.12;
 const HEAD = [0, 0]; // which triangles are the head
 const HOLD = [0, 0]; // which points of the mesh belong to the carrying arm
 /** Builds one rider in a pose. t drives breathing and anything that swings. */
@@ -2123,6 +2125,7 @@ function hero(ch, t, pose = heroPose(ch)) {
   const flat = (r, g, b, extra) => ({ spec: 0, matte: h.matte, f: solid(r, g, b, 0).f, ...extra }); // matte: black kit that stays black in any light
   const INKY = h.matte ? flat(14, 14, 16) : NAVY, pants = flat(...h.pants), sole = flat(...h.sole), lace = flat(...h.lace, { line: false }), trim = flat(...h.trim, { line: false }), pop = flat(...h.pop, { line: false }), boot = flat(...h.boot), lit = shade(boot, 1.5);
   const jacket = cloth(m.jacket, drape), flap = cloth(shade(m.jacket, 1.12), null), dark = cloth(shade(m.jacket, 0.5), null);
+  LAYER.length = 0; const legs = mesh().tris.length;
   for (const s of [-1, 1]) {
     const foot = s < 0 ? pose.fl : pose.fr, toe = pose.bu[1] > 0.5 ? [ch.goofy ? -1 : 1, 0, 0] : norm(add(F, R, s * pose.splay)), side = [toe[2], 0, -toe[0]], hp = add(add(add(hip, R, 0.1 * s), U, -0.03), Z, -0.02), ank = add(foot, [0, 0.13, -0.01]), k = joint(hp, ank, pose.leg, pose.shin, s < 0 ? pose.kl : pose.kr), fat = (ch.baggy ? 1.2 : 1.04) * b, D = norm(sub(ank, k)), O = norm(add([R[0] * s, 0, R[2] * s], F, 0.12)), KF = norm(s < 0 ? pose.kl : pose.kr);
     const thigh = cloth(pants, both(bunch(0.34, 0.07, 64, 0.5), (u, v) => 0.3 * Math.sin(v * 22 + u * 30) * smooth(0.2, 0, v))), shin = cloth(pants, both(bunch(0, 0.07, 64, 0.45), bunch(0.31, 0.08, 78, 0.75)));
@@ -2143,6 +2146,8 @@ function hero(ch, t, pose = heroPose(ch)) {
     ball(at(0.07, 0.056, 0), 0.016, STEEL, 6);
   }
   tube(add(hip, R, -0.09), add(hip, R, 0.09), 0.13 * b, 0.13 * b, pants, 14);
+
+  LAYER.push([legs, mesh().tris.length, 1]); const body = mesh().tris.length;
   const girth = (q) => { let i = 2; while (i < rings.length - 1 && rings[i][0] < q) i++; const a = rings[i - 1], c = rings[i], f = clamp((q - a[0]) / (c[0] - a[0] || 1), 0, 1); return [lerp(a[1], c[1], f) * b, lerp(a[2], c[2], f) * b]; };
   const on = (q, a, o = 0) => { const [x, z] = girth(q); return add(add(add(hip, U, q * len), R, Math.sin(a) * (x + o)), Z, Math.cos(a) * (z + o)); };
   const patch = (q0, q1, a0, a1, mat, o = 0.014) => sheet((i, j) => { const a = lerp(a0, a1, i), q = lerp(q0, q1, j); return { p: on(q, a, o), n: norm(add([R[0] * Math.sin(a), R[1] * Math.sin(a), R[2] * Math.sin(a)], Z, Math.cos(a))), u: a * 0.2, v: q * len }; }, 8, 5, mat);
@@ -2184,6 +2189,8 @@ function hero(ch, t, pose = heroPose(ch)) {
     patch(-0.03, 0.04, -3.14, 3.14, dark, 0.012); patch(low, low + 0.045, -3.14, 3.14, trim, 0.004); tube(on(0.8, 0, 0.03), on(0.72, 0, 0.036), 0.012, 0.015, trim, 5);
   }
   if (name !== 'DALLIN') { const p = on(-0.3, 1.2, 0.03); tube(add(p, U, 0.03), p, 0.008, 0.008, STEEL, 5); blob(add(p, [0.005 * Math.sin(t * 2.7), -0.05, 0]), Z, [0, 1, 0], R, 0.034, 0.048, 0.008, flat(250, 250, 250, { f: (u, v) => { const o = mesh().out, k = v > 0.1 && v < 0.6; o[0] = k ? h.glow[0] : 250; o[1] = k ? h.glow[1] : 250; o[2] = k ? h.glow[2] : 252; } }), 10, 6); } // lift pass
+
+  LAYER.push([body, mesh().tris.length, 2]);
   const sleeve = m.sleeve || m.jacket; let free = null;
   for (const s of [-1, 1]) {
     const grip = s > 0 && show && !pose.limp && !pose.straight, bW = cross(pose.bu, pose.bl), onBoard = (l, x, n) => add(add(add(pose.hr, pose.bl, l), bW, x), pose.bu, n); if (s > 0) HOLD[0] = mesh().nv; // the carrying hand is fixed to the board, not to the breathing body
@@ -2249,7 +2256,7 @@ function hero(ch, t, pose = heroPose(ch)) {
   plank(pose.bc, L, N, pose.long, 0.3, m.deck, m.base, m.edge, ch.blunt); for (const s of [-0.27, 0.27]) binding(add(add(pose.bc, L, s), N, 0.008), L, N, ch.goofy ? cross(L, N) : cross(N, L), ch.bindings || 'strap', m, pose.bu[1] > 0.5);
 }
 const lay = { n: 0 };
-function layers(n) { if (lay.n < n) Object.assign(lay, { n, col: new Float32Array(n * 3), lit: new Float32Array(n), dep: new Float32Array(n), id: new Uint16Array(n), px: new Uint32Array(n) }); }
+function layers(n) { if (lay.n < n) Object.assign(lay, { n, col: new Float32Array(n * 3), lit: new Float32Array(n), dep: new Float32Array(n), id: new Uint16Array(n), px: new Uint32Array(n), wear: new Uint8Array(n) }); }
 const MATS = []; // materials drawn this time, by id
 const DITHER = [-0.5, 0.17, 0.34, -0.17]; // 2 x 2
 /** Colour steps for one surface: cold and deep in shadow, warm and bright in the light. */
@@ -2269,19 +2276,21 @@ function paint(f, pix, glow, dark, { cam = null, side = 1, shine = 0, halo = tru
   }
   if (cam) { x0 = Math.max(x0, -4); y0 = Math.max(y0, -4); x1 = Math.min(x1, fb.w / pix + 4); y1 = Math.min(y1, fb.h / pix + 4); if (x1 <= x0 || y1 <= y0) return null; }
   const ox = Math.floor(x0) - 3, oy = Math.floor(y0) - 3, W = Math.ceil(x1) - ox + 4, H = Math.ceil(y1) - oy + 4, n = W * H; layers(n);
-  const { col, lit, dep, id, px } = lay; dep.fill(1e9, 0, n); id.fill(0, 0, n); px.fill(0, 0, n); MATS.length = 1; const seen = new Map();
+  const { col, lit, dep, id, px, wear } = lay; dep.fill(1e9, 0, n); id.fill(0, 0, n); px.fill(0, 0, n); wear.fill(0, 0, n); MATS.length = 1; const seen = new Map(); let li = 0, L = 0;
   for (let t = 0; t < tris.length; t += 4) {
+    while (li < LAYER.length && t >= LAYER[li][1]) li++; L = li < LAYER.length && t >= LAYER[li][0] ? LAYER[li][2] : 0; // which layer of clothing this triangle is
     const a = tris[t], b = tris[t + 1], c = tris[t + 2], mat = tris[t + 3], ax = S[a * 3] - ox, ay = S[a * 3 + 1] - oy, bx = S[b * 3] - ox, by = S[b * 3 + 1] - oy, cx = S[c * 3] - ox, cy = S[c * 3 + 1] - oy, area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); if (Math.abs(area) < 1e-6) continue;
     let m = seen.get(mat); if (!m) { m = MATS.length; MATS.push(mat); seen.set(mat, m); }
     const inv = 1 / area, X0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))), X1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx))), Y1 = Math.min(H - 1, Math.ceil(Math.max(ay, by, cy)));
     for (let Y = Math.max(0, Math.floor(Math.min(ay, by, cy))); Y <= Y1; Y++) for (let X = X0; X <= X1; X++) {
       const qx = X + 0.5, qy = Y + 0.5, w0 = ((bx - qx) * (cy - qy) - (by - qy) * (cx - qx)) * inv; if (w0 < -1e-4) continue;
       const w1 = ((cx - qx) * (ay - qy) - (cy - qy) * (ax - qx)) * inv; if (w1 < -1e-4) continue; const w2 = 1 - w0 - w1; if (w2 < -1e-4) continue;
-      const z = S[a * 3 + 2] * w0 + S[b * 3 + 2] * w1 + S[c * 3 + 2] * w2, i = Y * W + X; if (z >= dep[i]) continue; dep[i] = z; id[i] = m;
+      const z = S[a * 3 + 2] * w0 + S[b * 3 + 2] * w1 + S[c * 3 + 2] * w2, i = Y * W + X, o = wear[i]; if ((L && o && L !== o ? z + (L > o ? -WORN : WORN) : z) >= dep[i]) continue; dep[i] = z; id[i] = m; wear[i] = L;
       const u = A[a * 4] * w0 + A[b * 4] * w1 + A[c * 4] * w2, v = A[a * 4 + 1] * w0 + A[b * 4 + 1] * w1 + A[c * 4 + 1] * w2; let d = A[a * 4 + 2] * w0 + A[b * 4 + 2] * w1 + A[c * 4 + 2] * w2;
       if (mat.fold) d += mat.fold(u, v); mat.f(u, v); col[i * 3] = out[0]; col[i * 3 + 1] = out[1]; col[i * 3 + 2] = out[2]; lit[i] = d;
     }
   }
+  LAYER.length = 0; // used up: the next mesh brings its own
   const G = pack(glow), near = (i, j, g) => id[j] && dep[j] < dep[i] - g;
   for (let Y = 1; Y < H - 1; Y++) for (let X = 1; X < W - 1; X++) {
     const i = Y * W + X; if (!id[i]) continue; const M = MATS[id[i]];
@@ -2332,7 +2341,7 @@ function stage(x, y, f, t, glow, front) {
 /** Just a rider's head, level and facing straight out, for the browser tab (tools/icon.py). f is pixels per metre. */
 function portrait(ch, f) {
   turn = 0.12; style.grain = 0; begin({ yaw: Math.PI }); hero({ ...ch, chinStrap: false }, 0, { ...heroPose(ch), psi: 0, head: 0, tip: 0 });
-  const { tris } = mesh(); tris.length = HEAD[1]; tris.splice(0, HEAD[0]); return paint(f, 1, [112, 122, 146], false, { halo: false });
+  const { tris } = mesh(); tris.length = HEAD[1]; tris.splice(0, HEAD[0]); LAYER.length = 0; return paint(f, 1, [112, 122, 146], false, { halo: false });
 }
 /** Does the carrying arm or hand pass through the board? Counts the places where it does. For the tests. */
 function clips(ch, t = 0, sway = 0) {
