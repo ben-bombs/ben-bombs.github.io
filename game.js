@@ -2089,7 +2089,7 @@ const HERO = {
   JAMAY: { glow: [204, 120, 255], free: [-0.235, 0.9, 0.12], fist: 'hip', body: 'baggy', head: 0.2, tip: 0.09, boot: [74, 62, 92], sole: [232, 232, 240], lace: [190, 140, 255], pants: [228, 230, 242], trim: [168, 120, 240], pop: [168, 120, 240] },
   CIARA: { glow: [188, 240, 255], free: [-0.46, 1.6, 0.1], fist: 'wave', body: 'std', head: -0.18, tip: -0.08, boot: [58, 60, 74], sole: [240, 240, 244], lace: [130, 214, 255], pants: [52, 56, 76], trim: [108, 200, 244], pop: [108, 200, 244] },
   BROOKE: { glow: [104, 226, 112], free: [-0.27, 0.93, 0.06], fist: 'hip', body: 'shell', head: 0.14, tip: 0.05, boot: [92, 62, 50], sole: [184, 128, 70], lace: [44, 31, 27], pants: [150, 98, 46], trim: [236, 224, 196], pop: [226, 158, 34], band: [84, 52, 41], frame: [62, 40, 33] },
-  KAI: { glow: [255, 120, 40], free: [-0.5, 1.5, 0.14], fist: 'fist', body: 'std', head: -0.1, tip: -0.06, boot: [26, 30, 48], sole: [236, 238, 244], lace: [60, 70, 100], pants: [150, 198, 242], trim: [70, 130, 220], pop: [250, 90, 30], band: [20, 20, 24], frame: [22, 22, 26] },
+  KAI: { glow: [255, 120, 40], free: [-0.46, 1.36, 0.16], fist: 'fist', wheel: true, body: 'std', head: -0.1, tip: -0.06, boot: [26, 30, 48], sole: [236, 238, 244], lace: [60, 70, 100], pants: [150, 198, 242], trim: [70, 130, 220], pop: [250, 90, 30], band: [20, 20, 24], frame: [22, 22, 26] },
   LUKE: { glow: [255, 142, 52], free: [-0.4, 1.83, 0.04], fist: 'fist', body: 'long', head: 0.1, tip: 0.06, boot: [40, 41, 50], sole: [120, 92, 62], lace: [255, 142, 52], pants: [44, 46, 58], trim: [255, 142, 52], pop: [214, 168, 80] },
 };
 
@@ -2114,6 +2114,7 @@ const riding = (p) => ({ ...RIDING, ...p });
 const LOGO = ['.............', '.#...###...#.', '.#...#.#...#.', '.###.###.###.', '.#.#.#.#.#.#.', '.###.###.###.', '.............', '...##.#.##...', '.............'];
 /** The mark on Brooke's chest. */
 const MARK = ['.........', '.###.###.', '.#.#.#.#.', '.#.#.##..', '.###.#.#.', '.........'];
+let card = false; // drawing the turning model on the stat card, the only place some props appear
 const HEAD = [0, 0]; // which triangles are the head
 const HOLD = [0, 0]; // which points of the mesh belong to the carrying arm
 /** Builds one rider in a pose. t drives breathing and anything that swings. */
@@ -2184,7 +2185,7 @@ function hero(ch, t, pose = heroPose(ch)) {
     patch(-0.03, 0.04, -3.14, 3.14, dark, 0.012); patch(low, low + 0.045, -3.14, 3.14, trim, 0.004); tube(on(0.8, 0, 0.03), on(0.72, 0, 0.036), 0.012, 0.015, trim, 5);
   }
   if (name !== 'DALLIN') { const p = on(-0.3, 1.2, 0.03); tube(add(p, U, 0.03), p, 0.008, 0.008, STEEL, 5); blob(add(p, [0.005 * Math.sin(t * 2.7), -0.05, 0]), Z, [0, 1, 0], R, 0.034, 0.048, 0.008, flat(250, 250, 250, { f: (u, v) => { const o = mesh().out, k = v > 0.1 && v < 0.6; o[0] = k ? h.glow[0] : 250; o[1] = k ? h.glow[1] : 250; o[2] = k ? h.glow[2] : 252; } }), 10, 6); } // lift pass
-  const sleeve = m.sleeve || m.jacket;
+  const sleeve = m.sleeve || m.jacket; let free = null;
   for (const s of [-1, 1]) {
     const grip = s > 0 && show && !pose.limp && !pose.straight, bW = cross(pose.bu, pose.bl), onBoard = (l, x, n) => add(add(add(pose.hr, pose.bl, l), bW, x), pose.bu, n); if (s > 0) HOLD[0] = mesh().nv; // the carrying hand is fixed to the board, not to the breathing body
     const sh = add(add(neck, U, -0.085), R, 0.176 * s * b * w), hand = grip ? onBoard(-0.04, -0.12, 0.05) : pose.straight ? add(sh, R, 0.6 * s) : add(s > 0 ? pose.hr : pose.hl, [0, breathe - 0.04 * sink, 0]), hold = s > 0, e = joint(sh, hand, pose.arm, pose.fore - (grip ? 0.05 : 0), !show ? [s * R[0] * 0.8 - F[0] * 0.4, -0.7, s * R[2] * 0.8 - F[2] * 0.4] : pose.limp ? [0, 0, -1] : hold ? [-0.1, -0.85, -0.6] : h.fist === 'hip' ? [-1, 0.1, -0.5] : h.free[1] > 1.5 ? [-0.9, -0.5, 0] : [-0.7, -0.7, -0.5]);
@@ -2193,6 +2194,7 @@ function hero(ch, t, pose = heroPose(ch)) {
     tube(add(sh, norm(sub(e, sh)), 0.035), add(sh, norm(sub(e, sh)), 0.045), r * 1.1, r * 1.1, shade(sleeve, 0.72), 16); // shoulder seam
     tube(add(wrist, d, -0.02), add(wrist, d, 0.012), r * 0.96, r * 0.96, ch.straightSleeves ? (m.sleeve ? m.cuff : dark) : m.cuff, 14);
     if (s < 0 && name !== 'DALLIN') { const O = norm(add(norm([-1, 0.1, 0.55]), d, 0)), q = add(add(sh, sub(e, sh), 0.5), O, r * 0.94); blob(q, norm(cross([0, 1, 0], O)), [0, 1, 0], O, 0.044, 0.044, 0.016, trim, 10, 6); blob(add(q, O, 0.008), norm(cross([0, 1, 0], O)), [0, 1, 0], O, 0.022, 0.022, 0.014, WHITE, 8, 6); } // arm badge
+    if (s < 0) free = hand;
     const G = m.glove, X = norm(cross(Math.abs(d[1]) > 0.85 ? [0, 0, 1] : [0, 1, 0], d)), Y = cross(d, X), at = (l, x, y = 0) => add(add(add(hand, d, l), X, x), Y, y), fist = !show ? (pose.straight ? 'wave' : 'fist') : hold ? 'grip' : h.fist;
     if (grip) { // palm and mitten flat on the back of the board, thumb hooked over the near edge
       tube(wrist, onBoard(-0.015, -0.045, 0.012), 0.066, 0.05, shade(G, 0.72), 12); blob(onBoard(0, 0, 0), pose.bl, pose.bu, bW, 0.07, 0.043, 0.078, G, 14, 8);
@@ -2203,6 +2205,14 @@ function hero(ch, t, pose = heroPose(ch)) {
     blob(at(0.02, 0), X, Y, d, 0.072, 0.058, 0.078, G, 14, 8);
     const flatHand = fist === 'wave'; blob(at(flatHand ? 0.088 : 0.062, 0, flatHand ? 0 : 0.008), X, Y, d, 0.078, flatHand ? 0.046 : 0.058, flatHand ? 0.1 : 0.074, G, 16, 10);
     const out = fist === 'shaka' ? 1 : flatHand ? 0.7 : 0; tube(at(0, s * 0.05, 0.016), at(0.06 + out * 0.015, s * (0.09 + out * 0.055), 0.03 * (1 - out)), 0.033, 0.028, G, 8);
+  }
+
+  if (h.wheel && free && show && card) { // Kai's racing wheel, held up by the bottom of the rim, facing out: black leather, a yellow mark at the top, three black spokes
+    const A = R, B = norm(add(U, F, -0.25)), N = norm(cross(A, B)), rad = 0.18, c = add(free, B, rad), at = (a, r = rad, o = 0) => add(add(add(c, A, Math.cos(a) * r), B, Math.sin(a) * r), N, o);
+    const leather = { spec: 50, unlit: true, f: solid(36, 36, 41, 0.06).f }, metal = flat(14, 14, 17, { unlit: true }), yellow = flat(250, 196, 24, { line: false, unlit: true }), n = 30;
+    for (let i = 0; i < n; i++) { const a0 = (i / n) * 2 * Math.PI, a1 = ((i + 1) / n) * 2 * Math.PI, top = Math.abs(((a0 + a1) / 2) - Math.PI / 2) < 0.1; tube(at(a0), at(a1), 0.026, 0.026, top ? yellow : leather, 8); }
+    for (const a of [-0.17, Math.PI + 0.17, -Math.PI / 2]) { tube(at(a, 0.04, 0.012), at(a, rad - 0.012, 0), 0.016, 0.012, metal, 6, 0.35); blob(at(a, rad - 0.02, 0), A, B, N, 0.026, 0.026, 0.024, leather, 8, 6); }
+    blob(at(0, 0, 0.014), A, B, N, 0.045, 0.045, 0.02, metal, 14, 6); blob(at(0, 0, 0.03), A, B, N, 0.026, 0.026, 0.008, flat(34, 34, 40, { unlit: true }), 12, 4); blob(at(0, 0, 0.036), A, B, N, 0.012, 0.006, 0.004, yellow, 8, 4);
   }
   const hood = name === 'BEN' || name === 'JAMAY' || name === 'DALLIN' || name === 'KAI' ? m.hoodie : m.jacket, inner = name === 'CIARA' ? m.hoodie : name === 'LUKE' ? m.hoodie : shade(hood, 0.45), fat = 1.08 * (ch.hood || 1);
   const collar = (rad, r0, r1, y, mat, n = 14) => { let last = null; for (let i = 0; i <= n; i++) { const a = lerp(-2.75, 2.75, i / n) + Math.PI, k = (1 + Math.cos(a - Math.PI)) / 2, q = add(add(add(neck, R, Math.sin(a) * rad * 1.1), Z, Math.cos(a) * rad), U, y + (1 - k) * -0.035 + k * 0.012), r = lerp(r0, r1, k); if (last) tube(last[0], q, last[1], r, mat, 9); last = [q, r]; } };
@@ -2284,6 +2294,7 @@ function paint(f, pix, glow, dark, { cam = null, side = 1, shine = 0, halo = tru
     let c = [col[i * 3], col[i * 3 + 1], col[i * 3 + 2]]; if (seam && !M.glow) lv -= 1; lv = clamp(Math.round(lv), 0, M.matte && !M.spec ? 3 : 4); c = M.matte ? c.map((q) => q * [0.45, 0.75, 1.1, 1.6, 2.1][lv] + 2) : tone(c[0], c[1], c[2], lv); if (edge && M.line !== false) c = M.matte ? c.map((q) => q * 0.34 + 4) : [c[0] * 0.34 + 4, c[1] * 0.34 + 4, c[2] * 0.4 + 12];
     px[i] = pack(c); const open = (j) => !id[j] || dep[j] > dep[i] + 0.2; // light from behind catches the edges facing it
     if (M.glow && shine && c[0] + c[1] + c[2] > 560) { px[i] = emit(px[i], 0.25); continue; }
+    if (M.unlit) continue; // small dark props would be all edge, and turn the colour of the light
     if (open(i + side)) { px[i] = mix(px[i], G, 205); if (shine) px[i] = emit(px[i], shine); } else if (open(i + 2 * side) && lv > 0) px[i] = mix(px[i], G, 80); else if (open(i - W) && X & 1) px[i] = mix(px[i], G, 70);
   }
   const art = new Uint32Array(n), touch = (X, Y, r) => { for (const [i, j] of r) { const u = X + i, v = Y + j; if (u >= 0 && v >= 0 && u < W && v < H && px[v * W + u]) return px[v * W + u]; } return 0; }, R1 = [[1, 0], [-1, 0], [0, 1], [0, -1]], R2 = [[2, 0], [-2, 0], [0, 2], [0, -2], [1, 1], [-1, 1], [1, -1], [-1, -1]], mist = halo ? G & 0xffffff | (dark ? 0x2e000000 : 0x54000000) : 0;
@@ -2347,7 +2358,7 @@ function showcase(ch, x, y, f, yaw, t = 0, { down = 0, white = false, sway = 0 }
   const h = HERO[ch.name], glow = h ? h.glow : [96, 118, 170], v = down ? 0 : Math.round(clamp(sway, -1, 1) * 5) / 5, n = v ? wrap(yaw / (4 * Math.PI) * FRAMES, FRAMES / 2) * 2 : wrap(yaw / (2 * Math.PI) * FRAMES, FRAMES), b = down || v || !h ? 0 : wrap(t * 2.7 / (2 * Math.PI) * BREATHS, BREATHS), d = Math.round(down * 12) / 12, key = `${ch.name} ${f.toFixed(1)} ${n} ${b} ${d} ${v}${white ? 'w' : ''}`; let a = reel.get(key);
   if (!a) {
     if (reel.size > 700) reel.clear(); turn = n / FRAMES * 2 * Math.PI; style.plaid = 1.75; style.line = 1.9; style.grain = 0; const s = (ch.size || 1) * (h ? 1 : 0.84), q = d ? fallen(h ? ch : { name: 'BEN' }, turn, s, d) : null;
-    begin(q ? q.body : { yaw: turn, s, com: 0, lean: h ? 0 : v * 0.14 }); if (h) hero(ch, b / BREATHS * 2 * Math.PI / 2.7, q ? q.pose : heroPose(ch, v)); else rider(POWER, ch, {}, 2); a = paint(f, 2, glow, !ch.unlocked); if (white) a = { ...a, px: a.px.map((c) => (c >>> 24 < 128 ? c : 0xffffffff)) }; reel.set(key, a);
+    begin(q ? q.body : { yaw: turn, s, com: 0, lean: h ? 0 : v * 0.14 }); if (h) { card = true; hero(ch, b / BREATHS * 2 * Math.PI / 2.7, q ? q.pose : heroPose(ch, v)); card = false; } else rider(POWER, ch, {}, 2); a = paint(f, 2, glow, !ch.unlocked); if (white) a = { ...a, px: a.px.map((c) => (c >>> 24 < 128 ? c : 0xffffffff)) }; reel.set(key, a);
   }
   stage(x, y, f, t, glow, false); blit(a, x, y - 2, 2); stage(x, y, f, t, glow, true);
 }
