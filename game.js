@@ -3357,7 +3357,9 @@ function resize() {
   setSize(W, H); cv.width = post ? W * scale : W; cv.height = post ? H * scale : H; cv.style.width = W * scale / dpr + 'px'; cv.style.height = H * scale / dpr + 'px';
   bytes = new Uint8Array(fb.px.buffer); img = post ? null : new ImageData(new Uint8ClampedArray(fb.px.buffer), W, H);
 }
-const S = { mode: 'title', menu: null, t: 0, mt: 0, g: newRun(1), char: 0, bind: null, deny: 0, hot: null, name: '', rank: -1, entering: false, record: false, sel: 0, card: false, cardT: 0, pw: '', caps: true, sure: '', sureT: 0, news: [], scroll: 0, wheel: 0, list: null, drag: null, step: 'name', pin: '', taken: false, note: '', again: null, req: 0, key: '' };
+/** Phones and tablets get the title scene and a note, not the game. iPads say they are Macs, but Macs have no touch screen. */
+const PHONE = /Android|iPhone|iPad|iPod|Mobi|Silk|Kindle|webOS|BlackBerry/i.test(navigator.userAgent) || navigator.userAgentData?.mobile === true || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+const S = { phone: PHONE, mode: 'title', menu: null, t: 0, mt: 0, g: newRun(1), char: 0, bind: null, deny: 0, hot: null, name: '', rank: -1, entering: false, record: false, sel: 0, card: false, cardT: 0, pw: '', caps: true, sure: '', sureT: 0, news: [], scroll: 0, wheel: 0, list: null, drag: null, step: 'name', pin: '', taken: false, note: '', again: null, req: 0, key: '' };
 let btns = [];
 const FACING = 2.97, TURN = 0.9, doll = { yaw: FACING, spin: 0, auto: true, wait: 0, grab: null, box: null, f: 90, swings: [], rattle: 0, dizzy: 0, sway: 0, pace: 0, base: 0, fall: null };
 function resetDoll() { Object.assign(doll, { yaw: FACING, spin: 0, auto: true, wait: 0, grab: null, swings: [], rattle: 0, dizzy: 0, sway: 0, pace: 0, base: 0, fall: null }); }
@@ -3404,7 +3406,16 @@ function pwKey(ch) { if (ch === 'DEL') S.pw = S.pw.slice(0, -1); else if (S.pw.l
 function sure(id, fn) { if (S.sure === id && S.sureT > 0) { S.sure = ''; fn(); fx('crash'); } else { S.sure = id; S.sureT = 3; fx('blip'); } }
 const playing = () => S.mode === 'run' && !S.menu;
 
+/** On a phone or tablet: the game's name and mountains, and where to play it instead. */
+function phoneUI() {
+  const W = fb.w, H = fb.h, tall = H > W * 1.15, w = Math.min(W - 24, 330), lines = wrap('BEN BOMBS NEEDS A KEYBOARD. PLAY IT IN A BROWSER ON A WINDOWS, MAC OR LINUX COMPUTER.', Math.floor((w - 28) / 8));
+  const h = 46 + lines.length * 13 + 40, x = Math.round((W - w) / 2), y = Math.round(tall ? H * 0.6 : H - h - 16);
+  panel(x, y, w, h); text('DESKTOP ONLY', W / 2, y + 12, GOLD, { k: 2, align: 0.5 });
+  let ty = y + 40; for (const l of lines) { text(l, W / 2, ty, WHITE, { align: 0.5 }); ty += 13; }
+  text('SEE YOU ON THE MOUNTAIN!', W / 2, ty + 12, Math.sin(S.t * 4) > 0 ? GOLD : RED, { align: 0.5 });
+}
 function start() {
+  if (S.phone) return;
   if (!CHARACTERS[S.char].unlocked) { S.deny = 0.5; fx('deny'); return; }
   S.card = false; refresh(); clearInput(); S.g = newRun(undefined, CHARACTERS[S.char]); go('intro'); fx('start'); play('none');
 }
@@ -3703,7 +3714,7 @@ function draw() {
     const l = lightInfo(cam), cx0 = l.sun[0] * W, cy0 = l.sun[1] * H; let n = 0; for (let i = 0; i < 25; i++) { const X = cx0 + (i % 5 - 2) * 3 | 0, Y = cy0 + ((i / 5 | 0) - 2) * 3 | 0; if (X >= 0 && Y >= 0 && X < W && Y < H && fb.px[Y * W + X] >>> 24 < 250) n++; }
     S.glare = lerp(S.glare ?? n / 25, n / 25, 0.16); post.scene(W, H, bytes);
   }
-  if (S.mode === 'title' && !S.menu) titleUI(); if (S.mode === 'intro') introUI(); if (S.mode === 'run') hud(); if (S.mode === 'over') overUI();
+  if (S.phone) phoneUI(); else if (S.mode === 'title' && !S.menu) titleUI(); if (S.mode === 'intro') introUI(); if (S.mode === 'run') hud(); if (S.mode === 'over') overUI();
   if (S.menu) { btns = []; S.list = null; menuUI(); }
   if (post) post.show(bytes, finish_(cam)); else { for (let i = 0; i < fb.px.length; i++) fb.px[i] = (fb.px[i] | 0xff000000) >>> 0; cx.putImageData(img, 0, 0); }
   cv.style.cursor = S.hot && btns.some((b) => hit(b, S.hot)) ? 'pointer' : doll.grab ? 'grabbing' : S.hot && overDoll(S.hot) ? 'grab' : 'default';
@@ -3719,12 +3730,12 @@ const toFb = (x, y) => [x * dpr / scale, y * dpr / scale];
 
 bindInput(cv, {
   playing, any: () => { unlock(); openLink(); if (S.mode === 'title') play('title'); }, blur: () => pause(true), repeat: () => (S.entering && S.mode === 'over') || S.menu === 'lock',
-  tap(x, y, id) { S.kb = false; const q = toFb(x, y); S.hot = input.touch ? null : q; const b = btns.findLast((v) => hit(v, q)); if (b) { b.fn(); return true; } if (overDoll(q)) { grabDoll(q[0], id); return true; } if (S.list && hit(S.list, q)) S.drag = { y: q[1], from: S.scroll }; return !playing(); },
+  tap(x, y, id) { if (S.phone) return true; S.kb = false; const q = toFb(x, y); S.hot = input.touch ? null : q; const b = btns.findLast((v) => hit(v, q)); if (b) { b.fn(); return true; } if (overDoll(q)) { grabDoll(q[0], id); return true; } if (S.list && hit(S.list, q)) S.drag = { y: q[1], from: S.scroll }; return !playing(); },
   release(id) { S.drag = null; if (doll.grab?.id === id) dropDoll(); },
   wheel(d) { if (!S.list) return; S.wheel += d / 40; const n = Math.trunc(S.wheel); S.wheel -= n; if (n) scrollTo(S.scroll + n); },
   move(x, y, id) { S.kb = false; if (doll.grab?.id === id) dragDoll(toFb(x, y)[0]); if (S.drag && S.list) scrollTo(S.drag.from + (S.drag.y - toFb(x, y)[1]) / S.list.dy); S.hot = input.touch ? null : toFb(x, y); },
   key(e) {
-    const c = e.code; input.touch = false;
+    if (S.phone) return true; const c = e.code; input.touch = false;
     if (S.bind) { if (c !== 'Escape') { const o = Object.keys(save.keys).find((k) => save.keys[k] === c); if (o) save.keys[o] = save.keys[S.bind]; save.keys[S.bind] = c; persist(); } S.bind = null; fx('blip'); return true; }
     if (S.mode === 'over' && S.entering && !S.menu) { if (S.mt < 0.4) return true; if (c === 'Escape') skip(); else if (S.step === 'busy') return true; else if (S.step === 'fail') { if (c === 'Enter' && S.again) S.again(); } else if (S.step === 'pin') { if (c === 'Enter') sendScore(); else if (c === 'Backspace') pinKey('DEL'); else if (/^[0-9]$/.test(e.key)) pinKey(e.key); } else if (c === 'Enter') submit(); else if (c === 'Backspace') type('DEL'); else if (/^[a-z0-9 ]$/i.test(e.key)) type(e.key); else return false; return true; }
     if (S.menu === 'lock') { if (c === 'Enter') tryPassword(); else if (c === 'Backspace') pwKey('DEL'); else if (c === 'Escape') openMenu('scores'); else if (/^[ -~]$/.test(e.key)) pwKey(e.key); else return false; return true; }
