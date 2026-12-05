@@ -469,12 +469,12 @@ function voices() {
  * Kai's car, from two recordings. engine_start: a 5.0 V8 starting (0 to 1 s) and idling (2.5 to 5.5 s, looped).
  * engine_run: a Shelby at full throttle from 2 s, shifting at 4.2 and 5.6, lifting at 7.4, slowing and downshifting until 15.5, then idling.
  */
-const IDLE = [2.5, 5.5], CATCH = 1.0, PULL = [2.0, 7.3], TOP = [6.95, 7.3], LIFT = 7.4, SETTLE = 15.5, RUN_GAIN = 0.3, FADE = 0.06;
+const IDLE = [2.5, 5.5], CATCH = 1.0, PULL = [2.0, 7.3], LIFT = 7.4, SETTLE = 15.5, RUN_GAIN = 0.3, FADE = 0.06;
 let clips = null, eng2 = null;
 const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer;
 function decodeClips() {
   const one = (b64) => new Promise((ok, no) => ac.decodeAudioData(bytes(b64), ok, no));
-  Promise.all([one(startClip), one(runClip)]).then(([s, r]) => { clips = { start: s, run: r, idle: seamless(s, IDLE), top: seamless(r, TOP) }; }).catch(() => { clips = null; }); // can't decode AAC here: keep the synthesised V8
+  Promise.all([one(startClip), one(runClip)]).then(([s, r]) => { clips = { start: s, run: r, idle: seamless(s, IDLE) }; }).catch(() => { clips = null; }); // can't decode AAC here: keep the synthesised V8
 }
 /** A stretch of a recording as its own buffer, its end faded into the sound just before its start so it loops without a click. */
 function seamless(buf, [a, b]) {
@@ -493,14 +493,14 @@ const at = () => ac.currentTime - eng2.v.t0;
 /** on: Kai is driving. gas: the throttle is down. frac: how far from cruising to top speed the car is, 0..1. */
 function engine(on, gas = false, frac = 0) {
   if (!ac || ac.state !== 'running' || !clips) return false; // false: play the synthesised engine instead
-  if (!eng2) { eng2 = { bus: ac.createGain(), state: 'off', v: null }; eng2.bus.gain.value = 0.8; eng2.bus.connect(sfx); }
-  const e = eng2, c = clips; e.bus.gain.setTargetAtTime(0.8, ac.currentTime, 0.05);
+  if (!eng2) { eng2 = { bus: ac.createGain(), state: 'off', v: null }; eng2.bus.gain.value = 0.65; eng2.bus.connect(sfx); }
+  const e = eng2, c = clips; e.bus.gain.setTargetAtTime(0.65, ac.currentTime, 0.05); if (!gas) e.spent = false;
   if (!on) { if (e.state !== 'off') { voiceOf(c.idle, 0, 0, true); e.state = 'off'; } return true; }
   if (e.state === 'off') { voiceOf(c.start, 0, 1, false); e.state = 'start'; return true; }
   if (e.state === 'start') { if (at() >= CATCH) { if (gas) { voiceOf(c.run, PULL[0], RUN_GAIN, false); e.state = 'pull'; } else { voiceOf(c.idle, CATCH, 1, true); e.state = 'idle'; } } return true; } // the idle loop picks up where the start leaves off
-  if (gas && (e.state === 'idle' || e.state === 'lift')) { voiceOf(c.run, PULL[0] + Math.min(0.9, frac) * (PULL[1] - PULL[0]), RUN_GAIN, false); e.state = 'pull'; return true; } // back on the gas: into the pull at about this speed
-  if (!gas && (e.state === 'pull' || e.state === 'top')) { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; return true; }
-  if (e.state === 'pull' && at() >= TOP[1]) { voiceOf(c.top, 0, RUN_GAIN, true); e.state = 'top'; } // still flat out at the top: hold the last of the pull
+  if (gas && !e.spent && (e.state === 'idle' || e.state === 'lift')) { voiceOf(c.run, PULL[0] + Math.min(0.9, frac) * (PULL[1] - PULL[0]), RUN_GAIN, false); e.state = 'pull'; return true; } // back on the gas: into the pull at about this speed
+  if (!gas && e.state === 'pull') { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; return true; }
+  if (e.state === 'pull' && at() >= PULL[1]) { e.state = 'lift'; e.spent = true; } // still flat out at the end of the pull: the recording plays on, and the gas has to come up before it pulls again
   if (e.state === 'lift' && at() >= SETTLE) { voiceOf(c.idle, 0, 1, true); e.state = 'idle'; }
   return true;
 }
@@ -511,7 +511,7 @@ const engineState = () => eng2?.state || 'off';
 /** car: 0 or 1. rpm and load (0..1) for the engine. plane: 0..1 loudness, pitch: its Doppler shift, 1 standing still. */
 function motors(car, rpm = 800, load = 0, plane = 0, pitch = 1) {
   if (!ac || ac.state !== 'running') return; if (!eng) voices(); const t = ac.currentTime, f = rpm / 15; // a V8 fires four times a turn
-  eng.out.gain.setTargetAtTime(car * (0.12 + 0.1 * load), t, 0.06);
+  eng.out.gain.setTargetAtTime(car * (0.1 + 0.08 * load), t, 0.06);
   for (const [n, m] of [[eng.a, 1], [eng.b, 1.012], [eng.sub, 0.5], [eng.lfo, 0.25]]) n.frequency.setTargetAtTime(f * m, t, 0.03);
   eng.lp.frequency.setTargetAtTime(200 + f * 2.2 + load * 900, t, 0.05); eng.whine.frequency.setTargetAtTime(rpm * 0.55, t, 0.05); eng.wg.gain.setTargetAtTime(car * 0.02 * (rpm / 6500) * (0.4 + load), t, 0.08);
   prop.out.gain.setTargetAtTime(plane * 0.5, t, 0.1);
