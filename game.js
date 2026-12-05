@@ -549,6 +549,7 @@ function spawn(g) {
     if (st >= 3) opts.push(['moose', 1.2 + hard * 0.25]);
     let k = r() * opts.reduce((a, o) => a + o[1], 0), type = 'none';
     for (const [n, wt] of opts) { if ((k -= wt) < 0) { type = n; break; } }
+    if (g.objs.some((o) => o.type === 'car' && !o.wreck && z > o.z - 110 && z < o.z + 12)) type = 'none'; // keep the run-up to a dropped car clear
     let gapZ = Math.max(6.5, 20 * 0.86 ** lv) * (0.8 + r() * 0.45);
     if (type === 'jump') {
       const size = z < 700 ? (r() * 2) | 0 : (r() * 3) | 0, d = [{ w: 3.4, l: 4, h: 0.95, vy: 7.6 }, { w: 4.8, l: 6.5, h: 1.8, vy: 10.6 }, { w: 6.6, l: 9.5, h: 3, vy: 14 }][size];
@@ -747,6 +748,7 @@ function useSkill(g, launch) {
   else if (g.skill === 'angel') { if (!p.air) launch(9, 'launch'); p.flew = true; say(g, 'SNOW ANGEL!', 1); }
   else if (g.skill === 'motor') { g.motor = { t: 0, x0: p.x, y0: p.y, trail: [], fl: null, plane: null, crate: null, open: 0, landed: false }; say(g, 'MOTORHEAD!', 1); }
 }
+const FLY = [40, 65, 100]; // how far past each size of kicker a rider can still be in the air
 const PLANE_V = 85, ALT = 14, CAR_TOP = 135 / MPH; // plane speed over the snow, its height, and the car's top speed
 /** Where the open lane runs at z. */
 function laneAt(g, z) { let path = g.path; for (const [lz, q] of g.lanes) { if (lz > z) break; path = q; } return mid(z) + path; }
@@ -770,7 +772,7 @@ function motorhead(g, dt) {
     c.vy = open ? lerp(c.vy, -3.2, 1 - Math.exp(-2.5 * dt)) : c.vy - 9.8 * dt; c.vz = lerp(c.vz, open ? 36 : c.vz, 1 - Math.exp(-0.9 * dt));
     c.y += c.vy * dt; c.z += c.vz * dt; c.x += (c.tx - c.x) * Math.min(1, dt * 0.7);
     if (c.y <= hill(c.z) + 0.1) { // down: clear a space on the lane, away from any kicker, and leave the car there
-      let z = c.z; for (const o of g.objs) if (o.type === 'jump' && z > o.z - 14 && z < o.z + o.l + 16) z = o.z + o.l + 16;
+      let z = c.z; for (let k = 0; k < 6; k++) for (const o of g.objs) if (o.type === 'jump' && z > o.z - 14 && z < o.z + o.l + FLY[o.size]) z = o.z + o.l + FLY[o.size]; // never where a rider is still in the air off a kicker
       const x = laneAt(g, z); g.objs = g.objs.filter((o) => o.type === 'jump' || Math.abs(o.z - z) > 10 || Math.abs(o.x - x) > 6);
       g.objs.push({ type: 'car', x, z, r: 1, h: 1.4 }); m.crate = null; m.landed = true; fx('thud', 0.25); say(g, 'GRAB THE CAR!', 1);
     }
