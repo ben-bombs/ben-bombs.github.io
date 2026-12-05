@@ -749,7 +749,7 @@ function useSkill(g, launch) {
   else if (g.skill === 'motor') { g.motor = { t: 0, x0: p.x, y0: p.y, trail: [], fl: null, plane: null, crate: null, open: 0, landed: false }; say(g, 'MOTORHEAD!', 1); }
 }
 const FLY = [40, 65, 100]; // how far past each size of kicker a rider can still be in the air
-const PLANE_V = 85, ALT = 14, CAR_TOP = 135 / MPH; // plane speed over the snow, its height, and the car's top speed
+const PLANE_V = 85, ALT = 14, CAR_TOP = 180 / MPH; // plane speed over the snow, its height, and the car's top speed
 /** Where the open lane runs at z. */
 function laneAt(g, z) { let path = g.path; for (const [lz, q] of g.lanes) { if (lz > z) break; path = q; } return mid(z) + path; }
 function motorhead(g, dt) {
@@ -855,7 +855,7 @@ function tick(g, dt) {
     if (p.wipe <= 0) { p.wipe = 0; p.safe = 1.7; p.yaw = p.yawT = 0; p.flip = p.flipT = 0; p.v = 9; p.vy = 0; }
   } else if (!p.air) {
     const wild = using(g, 'kami') || g.wobT > 0, cruise = lerp(24, 31, smooth(0, 7000, d)), tgt = thr >= 0 ? lerp(cruise, vmax, thr) : lerp(cruise, vmin, -thr);
-    if (car) { const top = thr >= 0 ? lerp(cruise * 1.25, CAR_TOP, thr) : lerp(cruise, vmin, -thr); p.v += clamp(top - p.v, -16 * dt, (thr > 0.6 ? 15 : 9) * dt); }
+    if (car) { const top = thr >= 0 ? lerp(cruise * 1.25, CAR_TOP, thr) : lerp(cruise, vmin, -thr); p.v += clamp(top - p.v, -16 * dt, (thr > 0.6 ? 15 : 9) * (1 - 0.55 * p.v / CAR_TOP) * dt); } // pulls hard, and harder still low down
     else if (wild && p.v > vmax - 0.3 && thr > 0.6) p.v = Math.min(LIMIT, p.v + PUSH(vmax) * Math.exp(-2 * Math.max(0, p.v - vmax) / (LIMIT - vmax)) * dt);
     else if (p.v > vmax && wild) p.v = Math.max(vmax, p.v - (thr < -0.3 ? 14 : 5) * dt);
     else p.v += clamp(tgt - p.v, -14 * dt, (thr > 0.6 ? 17 : p.v < 16 ? 11 : 7) * dt) - Math.abs(steer) * dt * 1.1;
@@ -868,7 +868,7 @@ function tick(g, dt) {
   if (Math.abs(p.x - c) > w - 4 && !p.air && p.wipe <= 0) p.v = Math.max(vmin, p.v - 16 * dt); // deep powder
   p.x = bound(p.x, p.z);
 
-  const ramp = rampAt(g, p.x, p.z), floor = hill(p.z) + (ramp ? ramp.h * ((p.z - ramp.z) / ramp.l) ** 1.35 : 0);
+  const ramp = car ? null : rampAt(g, p.x, p.z), floor = hill(p.z) + (ramp ? ramp.h * ((p.z - ramp.z) / ramp.l) ** 1.35 : 0);
   const launch = (vy, s) => { p.air = true; p.gSpin = 0; p.airT = 0; p.peak = 0; p.flew = false; p.vy = vy * g.jump - fall; p.yaw0 = Math.round(p.yaw / PI) * PI; p.flip = p.flipT = 0; p.flipLock = !!flipKey; p.pop = flipKey > 0 ? 1 : -1; input.jump = 0; fx(s); if (s === 'jump' && flipKey > 0) say(g, 'NOLLIE'); burst(g, p.x, p.y, p.z, 8, 4, 2); };
   if (!p.air) {
     if (g.ramp && !ramp && p.wipe <= 0 && p.z > g.ramp.z + g.ramp.l) launch(g.ramp.vy * clamp(0.62 + p.v / 75, 0.75, 1.15) + (input.jump > 0 ? 2.2 : 0), 'launch');
@@ -897,7 +897,7 @@ function tick(g, dt) {
   p.grab = lerp(p.grab, !input.touch && p.air && !p.flew && p.airT > 0.25 && p.vy + fall > -8 ? 1 : 0, 1 - Math.exp(-8 * dt));
   p.lean = lerp(p.lean, p.air ? steer * 0.15 : clamp((p.vx - g.wind * 1.6) / 26, -0.75, 0.75), 1 - Math.exp(-10 * dt));
   if (!p.air) {
-    const i = Math.floor(p.z * 5), tyres = car && p.wipe <= 0; for (let k = g.lastT ?? i; k <= i; k++) { g.trail[k & 2047] = p.x; g.trailW[k & 2047] = 0.1 + Math.abs(p.lean) * 0.25 + Math.abs(Math.sin(p.yaw)) * 0.6 + (p.wipe > 0 ? 0.5 : 0); g.trailC[k & 2047] = tyres ? 1 : 0; } g.lastT = i + 1;
+    const i = Math.floor(p.z * 5), tyres = car && p.wipe <= 0; for (let k = g.lastT ?? i; k <= i; k++) { g.trail[k & 2047] = p.x; g.trailW[k & 2047] = 0.1 + Math.abs(p.lean) * 0.25 + Math.abs(Math.sin(p.yaw)) * 0.6 + (p.wipe > 0 ? 0.5 : 0); g.trailC[k & 2047] = tyres ? 1 : 0; if (tyres) g.trailW[k & 2047] = clamp(Math.sin(Math.atan2(p.vx - g.wind, Math.max(8, p.v)) * 0.9) * 1.6, -0.45, 0.45); } g.lastT = i + 1;
     if (tyres) { if (Math.random() < dt * (10 + p.v * 0.8)) burst(g, p.x + (Math.random() < 0.5 ? -0.82 : 0.82), p.y + 0.1, p.z - 1.5, 1, 3 + Math.abs(p.vx) * 0.3, 1.2 + p.v * 0.03); } // snow thrown up by the back wheels
     else if (Math.random() < dt * (8 + Math.abs(p.vx) * 8)) burst(g, p.x - Math.sign(p.vx) * 0.2, p.y, p.z - 0.4, 1, 3 + Math.abs(p.vx) * 0.3, 1 + Math.abs(p.vx) * 0.16);
   } else { const i = Math.floor(p.z * 5); for (let k = g.lastT ?? i; k <= i; k++) g.trail[k & 2047] = NaN; g.lastT = i + 1; }
@@ -908,6 +908,9 @@ function tick(g, dt) {
     if (g.skill === 'hug' && o.type === 'tree') makeWay(g, o, dt);
     if (o.type === 'moose') { o.x += o.v * dt; o.ph += dt * Math.abs(o.v) * 2.2; if (!o.bolt && (o.x - mid(o.z)) * Math.sign(o.v) > halfW(o.z) - 1) o.v *= -1; if (!o.snd && o.z - p.z < 55) { o.snd = 1; fx('moose'); } }
     const front = car ? 2.3 : 0; // a car meets things with its front bumper
+    if (car && p.wipe <= 0 && o.type === 'jump' && !o.gone && o.z <= p.z + front && o.z + o.l > p.z - 2.4 && Math.abs(p.x - o.x) < o.w / 2 + 0.95) { // the car doesn't jump: it ploughs straight through the kicker
+      o.gone = true; g.shake = Math.max(g.shake, 0.5); fx('slam'); for (let i = 0; i < 6; i++) burst(g, o.x + (Math.random() - 0.5) * o.w, hill(o.z) + o.h * Math.random(), o.z + Math.random() * o.l, 8, 10, 6); continue;
+    }
     if (o.type === 'jump' || o.done || o.z > p.z + front) continue;
     o.done = true; // the rider has just crossed this obstacle's line
     if (o.type === 'car') { if (o.wreck || !g.motor) continue; if (Math.abs(p.x - o.x) < 1.45 && p.y - hill(o.z) < 2.4 && p.wipe <= 0) getIn(g, o); else { say(g, 'MISSED THE CAR!', 2); fx('deny'); g.motor = null; g.cd = SKILLS.motor.cd; } continue; }
@@ -2893,8 +2896,9 @@ function track(cam, g, minY, side) {
     const d = rowZ[y]; if (!d) continue; const wz = cam.z + d, m = d / cam.f;
     const ti = Math.floor(wz * 5), t0 = g.trail[ti & 2047], t1 = g.trail[(ti + 1) & 2047], tr = wz < g.p.z - 0.4 && Math.abs(t1 - t0) < 1 ? lerp(t0, t1, wz * 5 - ti) : t0;
     if (wz < g.p.z + 0.2 && wz > 0.3 && tr === tr) {
-      for (const off of g.trailC[ti & 2047] ? [-0.82, 0.82] : [0]) { // the car leaves two tyre tracks
-        const X = cam.cx + (tr + off - cam.x) / m, w = Math.max(0.6, (off ? 0.14 : g.trailW[ti & 2047]) / m), a = Math.max(0, Math.round(X - w)), e = Math.min(W, Math.round(X + w));
+      const car = g.trailC[ti & 2047], sh = car ? g.trailW[ti & 2047] : 0;
+      for (const off of car ? (Math.abs(sh) > 0.1 ? [-0.82, 0.82, sh - 0.82, sh + 0.82] : [-0.82, 0.82]) : [0]) { // the car leaves two tyre tracks, four when the front wheels swing out in a turn
+        const X = cam.cx + (tr + off - cam.x) / m, w = Math.max(0.6, (car ? 0.14 : g.trailW[ti & 2047]) / m), a = Math.max(0, Math.round(X - w)), e = Math.min(W, Math.round(X + w));
         for (let i = a; i < e; i++) px[y * W + i] = mix(px[y * W + i], rgb(84, 122, 206), (side < 0 ? i - a < 2 : e - i < 3) ? 190 : 92);
         const lip = side < 0 ? e : a - 1; if (lip < W && lip > 0) px[y * W + lip] = mix(px[y * W + lip], rgb(255, 255, 255), 230);
       }
@@ -3669,7 +3673,7 @@ function update(dt) {
   else ambience(0, S.mode === 'title' ? 0.12 : 0, 0);
   if (S.mode !== 'run') motors(0);
 }
-const GEARS = [0, 38, 62, 88, 114, 160]; // MPH where each gear runs out
+const GEARS = [0, 45, 76, 110, 145, 192]; // MPH where each gear runs out
 /** Kai's V8, revving through the gears with speed, and the C-130 going over with a Doppler drop. */
 function engines(g) {
   const p = g.p, c = g.car && p.wipe <= 0, mph = p.v * MPH; let n = 1; while (n < 5 && mph > GEARS[n]) n++;
