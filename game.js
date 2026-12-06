@@ -366,6 +366,7 @@ if (!ac || ac.state !== 'running') return; const t = ac.currentTime + delay;
 const seq = (ns, gap, type = 'square', v = 0.12) => ns.forEach((n, i) => osc(type, hz(n), t + i * gap, gap * 1.6, v, sfx));
 switch (name) {
 case 'blip': osc('square', 720, t, 0.05, 0.08, sfx); break;
+case 'count': osc('square', 660 * k, t, k > 1 ? 0.4 : 0.16, 0.09, sfx, { lp: 3200 }); osc('square', 1320 * k, t, 0.05, 0.03, sfx); break; // 3! 2! 1! and, an octave up, BOMB IT!
 case 'deny': osc('sawtooth', 130, t, 0.1, 0.16, sfx); osc('sawtooth', 98, t + 0.11, 0.16, 0.16, sfx); break;
 case 'start': osc('sine', 80, t, 1.2, 0.8, sfx, { to: 28 }); hit(t, 1.6, 0.7, 'lowpass', 900, sfx, 90, crunchBuf); seq(['E4', 'G4', 'B4', 'E5'], 0.06); break;
 case 'jump': osc('square', 240, t, 0.16, 0.1, sfx, { to: 620 }); hit(t, 0.1, 0.16, 'highpass', 2000, sfx); break;
@@ -479,24 +480,31 @@ const mk = (type, f, q) => { const src = ac.createBufferSource(), fl = ac.create
 return { tyre: mk('lowpass', 260, 0.8), wind: mk('bandpass', 1100, 0.6) };
 }
 function pop() { const c = clips, s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime; s.buffer = c.pops[(Math.random() * c.pops.length) | 0]; s.playbackRate.value = 0.85 + Math.random() * 0.3; g.gain.value = RUN_GAIN * (0.5 + Math.random() * 0.5); s.connect(g).connect(eng2.bus); s.start(t); flashT = t; }
+const gearOf = (frac) => (frac > 0.97 ? 5 : 1 + SHIFTS.filter((s) => GEARS[0] + frac * (GEARS[1] - GEARS[0]) >= s).length);
+function gearRevs(frac) { const t = GEARS[0] + frac * (GEARS[1] - GEARS[0]), n = gearOf(frac); if (n > 4) return 1; const a = [GEARS[0], ...SHIFTS][n - 1], b = [...SHIFTS, GEARS[1]][n - 1]; return Math.min(1, Math.max(0, (t - a) / (b - a))); }
+const COAST_GAIN = RUN_GAIN * 0.55;
+function coast(frac) { voiceOf(clips.top, 0, COAST_GAIN, true, 0.25); eng2.v.s.playbackRate.value = 0.55 + 0.4 * gearRevs(frac); eng2.state = 'coast'; }
 function onGas(frac) { const c = clips, e = eng2; if (frac > 0.97) { voiceOf(c.top, 0, RUN_GAIN, true, 0.12); e.state = 'top'; } else { voiceOf(c.run, GEARS[0] + frac * (GEARS[1] - GEARS[0]), RUN_GAIN, false); e.state = 'pull'; e.last = at(); } }
-function engine(on, gas = false, frac = 0, air = false) {
+function engine(on, gas = false, frac = 0, air = false, brake = false) {
 if (!ac || ac.state !== 'running' || !clips) return false; // false: play the synthesised engine instead
 if (!eng2) { eng2 = { bus: ac.createGain(), state: 'off', v: null, popT: 0, last: 0 }; eng2.bus.gain.value = 0.65; eng2.bus.connect(sfx); eng2.road = road(); }
 const e = eng2, c = clips, t = ac.currentTime; e.bus.gain.setTargetAtTime(0.65, t, 0.05);
 const v = on ? frac : 0; e.road.tyre.g.gain.setTargetAtTime(on && !air ? 0.05 + 0.22 * v : 0, t, 0.15); e.road.tyre.fl.frequency.setTargetAtTime(180 + 260 * v, t, 0.2); e.road.wind.g.gain.setTargetAtTime(on ? 0.02 + 0.18 * v * v : 0, t, 0.3); e.road.wind.fl.frequency.setTargetAtTime(700 + 900 * v, t, 0.3);
 if (!on) { if (e.state !== 'off') { voiceOf(c.idle, 0, 0, true); e.state = 'off'; } return true; }
 if (e.state === 'off') { voiceOf(c.run, 0, 1, false); e.state = 'start'; return true; }
-if (e.state === 'start') { if (at() >= START) { if (gas) onGas(frac); else { voiceOf(c.idle, START - IDLE[0], 1, true); e.state = 'idle'; } } return true; } // the idle loop picks up where the start leaves off
+const rest = !gas && gearOf(frac) === 1 && (brake || frac < 0.004); // braking in first gear, or stopped
+if (e.state === 'start') { if (at() >= START) { if (gas) onGas(frac); else if (rest || !air && frac < 0.004) { voiceOf(c.idle, START - IDLE[0], 1, true); e.state = 'idle'; } else coast(frac); } return true; } // the idle loop picks up where the start leaves off
 if (air && gas && e.state !== 'air') { voiceOf(c.limit, 0, RUN_GAIN, true, 0.04); e.state = 'air'; e.popT = t + 0.05; return true; } // off a jump with the throttle held: nothing to push against, so it bangs off the limiter
 if (e.state === 'air') {
 if (air && gas) { if (t >= e.popT) { pop(); e.popT = t + 0.05 + Math.random() * 0.11; } return true; } // and pops, quick and ragged
-if (gas) onGas(frac); else { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; } return true; // landed, or let go in the air: the ordinary lift-off
+if (gas) onGas(frac); else { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; e.liftT = t; } return true; // landed, or let go in the air: the ordinary lift-off
 }
-if (gas && (e.state === 'idle' || e.state === 'lift')) { onGas(frac); return true; } // back on the gas: into the gear for this speed
-if (!gas && (e.state === 'pull' || e.state === 'top')) { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; return true; }
+if (gas && (e.state === 'idle' || e.state === 'lift' || e.state === 'coast')) { onGas(frac); return true; } // back on the gas: into the gear for this speed
+if (!gas && (e.state === 'pull' || e.state === 'top')) { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; e.liftT = t; return true; }
 if (e.state === 'pull') { const now = at(); if (SHIFTS.some((s) => e.last < s && now >= s)) flashT = t; e.last = now; if (now >= GEARS[1]) { voiceOf(c.top, 0, RUN_GAIN, true, 0.1); e.state = 'top'; flashT = t; } } // each shift spits flame; after fourth, into top gear
-if (e.state === 'lift' && at() >= SETTLE) { voiceOf(c.idle, 0, 1, true); e.state = 'idle'; }
+if (e.state === 'lift') { if (rest ? at() >= SETTLE : t - e.liftT > 0.5) { if (rest) { voiceOf(c.idle, 0, 1, true); e.state = 'idle'; } else coast(frac); } } // the revs drop off the lift, then it stays in gear, rolling
+else if (e.state === 'coast') { if (rest) { voiceOf(c.idle, 0, 1, true, 0.3); e.state = 'idle'; } else e.v.s.playbackRate.setTargetAtTime(0.55 + 0.4 * gearRevs(frac), t, 0.08); } // the revs follow the speed, jumping up a little at each downshift
+else if (e.state === 'idle' && !rest) coast(frac); // rolling off again without the gas
 return true;
 }
 function engineHush() { if (eng2) eng2.bus.gain.setTargetAtTime(0, ac.currentTime, 0.03); }
@@ -510,12 +518,12 @@ prop.out.gain.setTargetAtTime(plane * 0.5, t, 0.1);
 [68, 69.3, 102, 34].forEach((v, i) => prop.props[i].frequency.setTargetAtTime(v * pitch, t, 0.1)); prop.tw.frequency.setTargetAtTime(2150 * pitch, t, 0.1);
 }
 
-return { unlock, volumes, play, suspend, ambience, fx, exhaust, engine, engineHush, engineState, motors };
+return { unlock, volumes, play, suspend, ambience, fx, exhaust, gearOf, gearRevs, engine, engineHush, engineState, motors };
 })();
 const m4 = (() => {
 const { clamp, lerp, smooth, rng, rgb } = m3;
 const { input, held } = m5;
-const { fx } = m7;
+const { fx, gearOf } = m7;
 const DROP = 0.3, ease = (a, b, z) => { const t = clamp((z - a) / (b - a), 0, 1); return (b - a) * (t ** 3 - t ** 4 / 2) + Math.max(0, z - b); };
 const steep = (z) => DROP * smooth(2.2, 9, z) * (1 - smooth(130, 330, z));
 const ridgeW = (z) => (z < 3 ? 3 + Math.max(0, -z) * 0.5 : z < 15 ? 3 + (z - 3) * 0.5 : 9 + (z - 15) * 0.75);
@@ -771,6 +779,10 @@ const FLY = [40, 65, 100]; // how far past each size of kicker a rider can still
 const GUN_UP = 0.45; // seconds from pulling the flare gun to firing it
 const PLANE_V = 85, ALT = 14, CAR_TOP = 180 / MPH; // plane speed over the snow, its height, and the car's top speed
 const CAR_S = 1.12; // the car's size against its model in car.js (its own line: the build exports only the first name of a list)
+const COAST = 2;
+const BRAKE = 14;
+const CAR_PULL = 11.1;
+const carFrac = (mph) => { const l = (m) => Math.log(1 - 0.55 * Math.min(m, 179) / 180); return clamp(l(mph) / l(179), 0, 1); };
 function laneAt(g, z) { let path = g.path; for (const [lz, q] of g.lanes) { if (lz > z) break; path = q; } return mid(z) + path; }
 function motorhead(g, dt) {
 const m = g.motor, p = g.p; if (!m) return; m.t += dt; const t = m.t;
@@ -791,7 +803,7 @@ const c = m.crate;
 if (c) {
 c.t += dt; const open = c.t > 0.7;
 if (open && !c.chute) fx('chute', 0.4); if (open) c.chute = Math.min(1, c.chute + dt * 1.6);
-c.vy = open ? lerp(c.vy, -3.2, 1 - Math.exp(-2.5 * dt)) : c.vy - 9.8 * dt; c.vz = lerp(c.vz, open ? 36 : c.vz, 1 - Math.exp(-0.9 * dt));
+c.vy = open ? lerp(c.vy, -3.2, 1 - Math.exp(-2.5 * dt)) : c.vy - 9.8 * dt; c.vz = lerp(c.vz, open ? 40 : c.vz, 1 - Math.exp(-0.9 * dt)); // glides a little faster than a rider flat out, so it comes down out of sight ahead
 c.y += c.vy * dt; c.z += c.vz * dt; c.x += (c.tx - c.x) * Math.min(1, dt * 0.7);
 if (c.y <= hill(c.z) + 0.1) { // down: clear a space on the lane, away from any kicker, and leave the car there
 let z = c.z; for (let k = 0; k < 6; k++) for (const o of g.objs) if (o.type === 'jump' && z > o.z - 14 && z < o.z + o.l + FLY[o.size]) z = o.z + o.l + FLY[o.size]; // never where a rider is still in the air off a kicker
@@ -802,7 +814,7 @@ g.objs.push({ type: 'car', x, z, r: 1, h: 1.4 }); m.crate = null; m.landed = tru
 }
 function getIn(g, o) {
 const p = g.p; o.gone = true; g.motor = null; g.car = { t: 0, thr: 0 }; p.yaw = p.yawT = p.yaw0 = 0; p.flip = p.flipT = 0; p.gSpin = 0; g.press = null; g.pr = 0; g.spun = g.dizzy = 0; p.safe = 0;
-g.msgs = g.msgs.filter((q) => !q.live); p.v = Math.max(p.v, 22); say(g, 'MOTORHEAD!', 2); fx('drive'); burst(g, p.x, p.y + 0.5, p.z, 20, 7, 3);
+g.msgs = g.msgs.filter((q) => !q.live); say(g, 'MOTORHEAD!', 2); fx('drive'); burst(g, p.x, p.y + 0.5, p.z, 20, 7, 3);
 }
 function slam(g, o) {
 const p = g.p, side = Math.sign(o.x - p.x) || 1, pts = { log: 20, skier: 60, moose: 80, fence: 30 }[o.type] || 10; o.hit = true; g.shake = Math.max(g.shake, 0.35); fx('slam');
@@ -860,7 +872,7 @@ if (input.touch && !thr) thr = 0.45; // no W key on a phone, so cruise a little 
 g.steer = steer;
 const car = !!g.car, spin = car ? 0 : (held('spinR') ? 1 : 0) - (held('spinL') ? 1 : 0), flipKey = car ? 0 : (held('front') ? 1 : 0) - (held('back') ? 1 : 0); // no tricks in a car
 if (car) { // the jump key is the horn; the left and right trick keys work the turn signals, and pressing the same one again cancels it
-const c = g.car; c.t += dt; c.thr = thr; const hk = held('jump'); if (hk && !c.kH) fx('horn'); else if (!hk && c.kH) fx('hornUp'); c.kH = hk; input.jump = 0;
+const c = g.car; c.t += dt; c.thr = thr; c.gear = gearOf(carFrac(p.v * MPH)); /* first gear from a standing start, up through four, then top gear flat out */ const hk = held('jump'); if (hk && !c.kH) fx('horn'); else if (!hk && c.kH) fx('hornUp'); c.kH = hk; input.jump = 0;
 const L = held('spinL'), R = held('spinR');
 if ((L && !c.kL) || (R && !c.kR)) { const s = L && !c.kL ? -1 : 1; c.sig = c.sig === s ? 0 : s; c.blink = 0; fx('tick', 1.3); }
 c.kL = L; c.kR = R;
@@ -876,20 +888,23 @@ if (p.wipe > 0) {
 p.wipe -= dt; p.tumble += dt; p.v = lerp(p.v, 4.5, 1 - Math.exp(-3.2 * dt)); p.vx *= Math.exp(-3 * dt); steer = 0;
 if (Math.random() < dt * 40) burst(g, p.x, p.y + 0.3, p.z, 1, 5, 3);
 if (p.wipe <= 0.2 && g.out) { p.wipe = 0.2; g.dead = true; }
-if (p.wipe <= 0) { p.wipe = 0; p.safe = 1.7; p.yaw = p.yawT = 0; p.flip = p.flipT = 0; p.v = 9; p.vy = 0; }
+if (p.wipe <= 0) { p.wipe = 0; p.safe = 1.7; p.yaw = p.yawT = 0; p.flip = p.flipT = 0; p.vy = 0; } // back up, but no push: W gets going again
 } else if (!p.air) {
-const wild = using(g, 'kami') || g.wobT > 0, cruise = lerp(24, 31, smooth(0, 7000, d)), tgt = thr >= 0 ? lerp(cruise, vmax, thr) : lerp(cruise, vmin, -thr);
-if (car) { const top = thr >= 0 ? lerp(cruise * 1.25, CAR_TOP, thr) : lerp(cruise, vmin, -thr); p.v += clamp(top - p.v, -16 * dt, 8.3 * (1 - 0.55 * p.v / CAR_TOP) * dt); } // pulls hardest low down, taking as long from 60 to 180 MPH as the recording takes through its gears
-else if (wild && p.v > vmax - 0.3 && thr > 0.6) p.v = Math.min(LIMIT, p.v + PUSH(vmax) * Math.exp(-2 * Math.max(0, p.v - vmax) / (LIMIT - vmax)) * dt);
+const wild = using(g, 'kami') || g.wobT > 0, drag = (k) => { p.v = Math.max(0, p.v - k * dt); };
+if (car) { // pulls hardest low down, taking as long from 0 to 180 MPH as the recording takes through its four gears
+if (thr > 0) p.v += clamp(CAR_TOP * thr - p.v, -16 * dt, CAR_PULL * (1 - 0.55 * p.v / CAR_TOP) * dt); else if (thr < 0) drag(16 * -thr); else drag(COAST + p.v * 0.03); // off the gas, the engine holds it back a little
+} else if (wild && p.v > vmax - 0.3 && thr > 0.6) p.v = Math.min(LIMIT, p.v + PUSH(vmax) * Math.exp(-2 * Math.max(0, p.v - vmax) / (LIMIT - vmax)) * dt);
 else if (p.v > vmax && wild) p.v = Math.max(vmax, p.v - (thr < -0.3 ? 14 : 5) * dt);
-else p.v += clamp(tgt - p.v, -14 * dt, (thr > 0.6 ? 17 : p.v < 16 ? 11 : 7) * dt) - Math.abs(steer) * dt * 1.1;
+else if (thr > 0) p.v += clamp(vmax * thr - p.v, -14 * dt, (thr > 0.6 ? 17 : p.v < 16 ? 11 : 7) * dt) - Math.abs(steer) * dt * 1.1;
+else if (thr < 0) drag(BRAKE * -thr); // skidding on an edge
+else drag(COAST + p.v * 0.05 + Math.abs(steer) * 1.1);
 }
 const flying = using(g, 'angel') && p.air, grip = flying ? 5 : p.air ? 1.5 : 7.5; if (flying && p.v < vmax) p.v = Math.min(vmax, p.v + 12 * dt);
 g.wind = windAt(d) * (1 + 0.12 * Math.sin(g.t * 0.9) + 0.08 * Math.sin(g.t * 2.3)); // gusts, but never lets up
 if (p.wipe <= 0) p.vx = lerp(p.vx, steer * (7 + Math.min(p.v, 44) * 0.36) * g.turn * (1 - 0.25 * g.pr) + g.wind, 1 - Math.exp(-grip * dt));
 p.x += p.vx * dt; p.z += p.v * dt;
 const c = mid(p.z), w = halfW(p.z) + 5;
-if (Math.abs(p.x - c) > w - 4 && !p.air && p.wipe <= 0) p.v = Math.max(vmin, p.v - 16 * dt); // deep powder
+if (Math.abs(p.x - c) > w - 4 && !p.air && p.wipe <= 0) p.v = Math.max(Math.min(p.v, vmin), p.v - 16 * dt); // deep powder: bogs you down, but never speeds you up
 p.x = bound(p.x, p.z);
 
 const ramp = rampAt(g, p.x, p.z), floor = hill(p.z) + (ramp ? ramp.h * ((p.z - ramp.z) / ramp.l) ** 1.35 : 0);
@@ -909,7 +924,7 @@ if (p.wipe <= 0) { const r = g.trick * (using(g, 'show') ? 1.3 : 1), free = !usi
 if (p.y <= floor) { p.y = floor; if (p.wipe > 0) { p.air = false; p.vy = 0; } else land(g); }
 } else if (p.wipe <= 0) {
 const a = p.yaw, going = turn(p, 'yaw', spin, PI, 7 * g.trick, dt); p.gSpin += p.yaw - a;
-if (going) p.v = Math.max(vmin, p.v - 1.5 * dt);
+if (going) p.v = Math.max(Math.min(p.v, vmin), p.v - 1.5 * dt);
 if (!going && p.gSpin) { // a half turn on snow is a revert; a full turn or more is a flatspin
 const n = Math.abs(Math.round(p.gSpin / PI)), pts = Math.min(50, n * 5); p.gSpin = 0;
 if (n && !g.press) { // inside a press it counts toward that instead
@@ -917,11 +932,15 @@ g.score += pts; g.trickPts += pts; say(g, n > 1 ? 'FLATSPIN ' + n * 180 : 'REVER
 }
 }
 pressing(g, flipKey, flat && !p.air ? p.yaw - yaw0 : 0, dt); dizziness(g, spin, dt);
-p.crouch = lerp(p.crouch, p.air ? 0.75 : 0.38 + thr * 0.3 + Math.abs(steer) * 0.15, 1 - Math.exp(-9 * dt));
+const braking = !car && !p.air && p.wipe <= 0 && thr < -0.3 && p.v > 0.5, heels = g.goofy ? 1 : -1; // a regular rider's heels are on the left
+if (braking) { p.skidDir = steer ? Math.sign(steer) : p.skid > 0.2 ? p.skidDir : heels; p.heel = p.skidDir === heels; }
+p.skid = lerp(p.skid || 0, braking ? 1 : 0, 1 - Math.exp(-(braking ? 9 : 6) * dt));
+if (braking && p.v > 3 && Math.random() < dt * 30) burst(g, p.x + p.skidDir * 0.4, p.y + 0.15, p.z + 0.3, 2, 3 + p.v * 0.12, 2); // snow sprays off the edge
+p.crouch = lerp(p.crouch, p.air ? 0.75 : braking ? 0.62 : 0.38 + thr * 0.3 + Math.abs(steer) * 0.15, 1 - Math.exp(-9 * dt));
 p.grab = lerp(p.grab, !input.touch && p.air && !p.flew && p.airT > 0.25 && p.vy + fall > -8 ? 1 : 0, 1 - Math.exp(-8 * dt));
 p.lean = lerp(p.lean, p.air ? steer * 0.15 : clamp((p.vx - g.wind * 1.6) / 26, -0.75, 0.75), 1 - Math.exp(-10 * dt));
 if (!p.air) {
-const i = Math.floor(p.z * 5), tyres = car && p.wipe <= 0; for (let k = g.lastT ?? i; k <= i; k++) { g.trail[k & 2047] = p.x; g.trailW[k & 2047] = 0.1 + Math.abs(p.lean) * 0.25 + Math.abs(Math.sin(p.yaw)) * 0.6 + (p.wipe > 0 ? 0.5 : 0); g.trailC[k & 2047] = tyres ? 1 : 0; if (tyres) g.trailW[k & 2047] = clamp(Math.sin(Math.atan2(p.vx - g.wind, Math.max(8, p.v)) * 0.9) * 1.6, -0.45, 0.45); } g.lastT = i + 1;
+const i = Math.floor(p.z * 5), tyres = car && p.wipe <= 0; for (let k = g.lastT ?? i; k <= i; k++) { g.trail[k & 2047] = p.x; g.trailW[k & 2047] = 0.1 + Math.abs(p.lean) * 0.25 + Math.abs(Math.sin(p.yaw)) * 0.6 + (p.skid || 0) * 0.6 + (p.wipe > 0 ? 0.5 : 0); g.trailC[k & 2047] = tyres ? 1 : 0; if (tyres) g.trailW[k & 2047] = clamp(Math.sin(Math.atan2(p.vx - g.wind, Math.max(8, p.v)) * 0.9) * 1.6, -0.45, 0.45); } g.lastT = i + 1;
 if (tyres) { if (Math.random() < dt * (10 + p.v * 0.8)) burst(g, p.x + (Math.random() < 0.5 ? -0.82 : 0.82), p.y + 0.1, p.z - 1.5, 1, 3 + Math.abs(p.vx) * 0.3, 1.2 + p.v * 0.03); } // snow thrown up by the back wheels
 else if (Math.random() < dt * (8 + Math.abs(p.vx) * 8)) burst(g, p.x - Math.sign(p.vx) * 0.2, p.y, p.z - 0.4, 1, 3 + Math.abs(p.vx) * 0.3, 1 + Math.abs(p.vx) * 0.16);
 } else { const i = Math.floor(p.z * 5); for (let k = g.lastT ?? i; k <= i; k++) g.trail[k & 2047] = NaN; g.lastT = i + 1; }
@@ -969,7 +988,7 @@ g.dist = Math.floor(d);
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, feet, miles, trip, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, pressWorth, GIDDY, GUN_UP, PLANE_V, CAR_S, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, feet, miles, trip, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, pressWorth, GIDDY, GUN_UP, PLANE_V, CAR_S, COAST, BRAKE, CAR_PULL, carFrac, tick, total };
 })();
 const m11 = (() => {
 const { fb, rgb, mix, emit, clamp, lerp, smooth, noiseTex, rng } = m3;
@@ -2994,7 +3013,7 @@ const e = g.pe, a = g.pr * (0.42 + 0.03 * Math.sin(g.t * 7)), back = -e * 0.36 *
 pose = { ...pose, bl: [0, -e * s1, c1], bu: [0, c1, e * s1], bc: [0, 0.03 + rise, back], fl: foot(pose.fl), fr: foot(pose.fr), hip: to(pose.hip, rise * 0.35, 0.2), neck: to(pose.neck, rise * 0.3, 0.12), hl: to(pose.hl, 0.16 * g.pr, pose.hl[2] * e > 0 ? 0.14 : -0.06), hr: to(pose.hr, 0.16 * g.pr, pose.hr[2] * e > 0 ? 0.14 : -0.06) };
 }
 if (bl < 1) pose = star ? lerpPose(heroPose(ch), pose, smooth(0, 1, bl)) : { ...STAND };
-tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - (ch.goofy ? -1 : 1) * (0.1 * bl + 0.6 * g.pr) + 0.3 * (1 - bl) + p.lean * 0.35 + Math.sin(g.t * 27) * g.wob * 0.4, lean: p.lean + Math.sin(g.t * 21) * g.wob * 0.38 + (Math.sin(g.t * 5.3) * 0.3 + Math.sin(g.t * 17) * 0.1) * g.dizzy, flip: p.flip + pitch + pop, com: 0.75 * clamp(up * 2, 0, 1), s: lerp((ch.size || 1) * (star ? 1 : 0.92), s, bl) };
+tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - (ch.goofy ? -1 : 1) * (0.1 * bl + 0.6 * g.pr) + 0.3 * (1 - bl) + p.lean * 0.35 + Math.sin(g.t * 27) * g.wob * 0.4 + (p.skid || 0) * (p.skidDir || 1) * 1.15, lean: p.lean + (p.skid || 0) * -(p.skidDir || 1) * 0.42 + Math.sin(g.t * 21) * g.wob * 0.38 + (Math.sin(g.t * 5.3) * 0.3 + Math.sin(g.t * 17) * 0.1) * g.dizzy, flip: p.flip + pitch + pop, com: 0.75 * clamp(up * 2, 0, 1), s: lerp((ch.size || 1) * (star ? 1 : 0.92), s, bl) };
 }
 if (g.car && p.wipe <= 0) return driving(cam, g, k, X, gy, up, pitch);
 const gun = g.motor && p.wipe <= 0 && g.motor.t < GUN_UP + 0.8 ? smooth(0, 0.3, g.motor.t) * (1 - smooth(GUN_UP + 0.5, GUN_UP + 0.8, g.motor.t)) : 0; // MOTORHEAD: the flare gun comes out, held out to his right at head height (clear of the helmet), fires and is put away
@@ -3294,8 +3313,8 @@ const { save, persist, beats, cleanName, DEFAULT_KEYS } = m6;
 const { sha256, stretch } = m25;
 const { cloud, ask, refresh } = m26;
 const { input, bindInput, clearInput, holdTee, keyName } = m5;
-const { unlock, play, fx, volumes, ambience, suspend, motors, engine, engineHush, engineState, exhaust } = m7;
-const { feet, miles, trip, newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, TREE_FACTS, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, SKILLS, canUse, PLANE_V } = m4;
+const { unlock, play, fx, volumes, ambience, suspend, motors, engine, engineHush, engineState, exhaust, gearRevs } = m7;
+const { feet, miles, trip, newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, TREE_FACTS, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, carFrac, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, SKILLS, canUse, PLANE_V } = m4;
 const { buildSprites } = m27;
 const { CHARACTERS, setTexture } = m28;
 const { head, HEAD } = m29;
@@ -3374,9 +3393,9 @@ text('SEE YOU ON THE MOUNTAIN!', W / 2, ty + 12, Math.sin(S.t * 4) > 0 ? GOLD : 
 function start() {
 if (S.phone) return;
 if (!CHARACTERS[S.char].unlocked) { S.deny = 0.5; fx('deny'); return; }
-S.card = false; refresh(); clearInput(); S.g = newRun(undefined, CHARACTERS[S.char]); go('intro'); fx('start'); play('none');
+S.card = false; refresh(); clearInput(); S.g = newRun(undefined, CHARACTERS[S.char]); go('intro'); play('none');
 }
-function retry() { refresh(); clearInput(); S.g = newRun(undefined, CHARACTERS[S.char]); go('intro'); S.mt = 0.7; fx('start'); play('none'); }
+function retry() { refresh(); clearInput(); S.g = newRun(undefined, CHARACTERS[S.char]); go('intro'); S.mt = 0.7; play('none'); }
 function toTitle() { clearInput(); S.g = newRun(1); go('title'); play('title'); fx('blip'); }
 function pick(d) { S.char = (S.char + d + CHARACTERS.length) % CHARACTERS.length; fx('blip'); }
 function toggleCard() { S.card = !S.card; fx('blip'); }
@@ -3468,7 +3487,7 @@ gear(W - 22, y + 6, 11, () => openMenu('options'));
 
 const REPO = 'https://github.com/ben-bombs/ben-bombs.github.io';
 function openLink() { if (S.link) { const u = S.link; S.link = null; window.open(u, '_blank', 'noopener'); } }
-const LABEL = { fast: 'SPEED UP', slow: 'SLOW DOWN', left: 'GO LEFT', right: 'GO RIGHT', jump: 'JUMP', spinL: 'SPIN LEFT', spinR: 'SPIN RIGHT', front: 'NOSE PRESS / FRONTFLIP', back: 'TAIL PRESS / BACKFLIP', skill: 'SPECIAL SKILL', dashL: 'BLINK LEFT', dashR: 'BLINK RIGHT' };
+const LABEL = { fast: 'GO', slow: 'BRAKE', left: 'GO LEFT', right: 'GO RIGHT', jump: 'JUMP', spinL: 'SPIN LEFT', spinR: 'SPIN RIGHT', front: 'NOSE PRESS / FRONTFLIP', back: 'TAIL PRESS / BACKFLIP', skill: 'SPECIAL SKILL', dashL: 'BLINK LEFT', dashR: 'BLINK RIGHT' };
 function box(title, w, h) { const W = fb.w, H = fb.h; w = Math.min(W - 12, w); h = Math.min(H - 8, h); const x = Math.round((W - w) / 2), y = Math.round((H - h) / 2); tint(0, 0, W, H, rgb(6, 12, 34), 120); panel(x, y, w, h); text(title, W / 2, y + 12, GOLD, { k: 2, align: 0.5 }); return { x, y, w, h }; }
 function slider(b, y, label, key) {
 text(label, b.x + 16, y); const x = b.x + b.w - 148;
@@ -3574,6 +3593,7 @@ head(who, 8 + i * (HEAD + 4), 55, i < left ? -1 : i === left && g.p.wipe > 0 ? 1
 mirror(Math.round(W / 2 - mw / 2), 8, mw, mh, g);
 btn('=', W - 12, 8, () => pause(true), { k: 2, align: 1, pad: 8 });
 const mph = Math.round(g.p.v * MPH), hot = g.skill === 'kami' && mph > 102; text(mph + ' MPH', 8, hot ? H - 24 : H - 16, hot ? (mph > 165 && Math.floor(g.t * 8) % 2 ? GOLD : RED) : WHITE, { k: hot ? 2 : 1 });
+if (g.car && g.p.wipe <= 0) { const n = g.car.gear || 1, brake = g.car.thr < -0.3; text(n > 4 ? 'TOP GEAR' : 'GEAR ' + n, 14 + textW(mph + ' MPH'), H - 16, n > 4 ? GOLD : WHITE); if (brake) text('BRAKE', 20 + textW(mph + ' MPH') + textW(n > 4 ? 'TOP GEAR' : 'GEAR ' + n), H - 16, RED); }
 gauge(8, hot ? H - 29 : H - 20, 1, (i) => (i < g.p.v / g.vmax * 18 ? rgb(clamp(40 + i * 18, 0, 255), clamp(255 - i * 10, 0, 255), clamp(150 - i * 12, 30, 255)) : 0));
 skillUI(g, W, H);
 if (g.wob > 0.05 && !g.p.wipe && Math.floor(g.t * 7) % 2) text(g.wobT ? 'TOO FAST!' : 'EASE OFF!', W / 2, H * 0.8, RED, { k: 2, align: 0.5 });
@@ -3585,12 +3605,14 @@ if (m.pts) { jaunty('+' + num(m.pts), W - 8 + out, y, m.big ? WHITE : GOLD, { ri
 }
 if (g.gap < 24 && Math.floor(g.t * 6) % 2) text('GO GO GO!', W / 2, H * 0.86, RED, { k: 2, align: 0.5 });
 }
-
+const COUNT = 0.8, BEAT = 0.7, AVAL = COUNT + 3 * BEAT, BOMB = AVAL + 1.4, GO = BOMB + 0.9;
+const CUES = [[COUNT, 'count', 1], [COUNT + BEAT, 'count', 1], [COUNT + 2 * BEAT, 'count', 1], [AVAL, 'start'], [BOMB, 'count', 2]];
 function introUI() {
 const W = fb.w, H = fb.h, t = S.mt, k = W < 400 ? 3 : 5;
-if (t > 1.1 && t < 2.5 && Math.floor(t * 9) % 4) text('AVALANCHE!', W / 2, H * 0.24, RED, { k, align: 0.5 });
-if (t > 2.5) text('BOMB IT!', W / 2, H * 0.24, GOLD, { k: k + (t < 2.6 ? 1 : 0), align: 0.5 });
-if (t > 1.6) { const l = input.touch ? ['DRAG TO STEER, TAP TO JUMP', 'DRAG UP TO GO FASTER', ...(CHARACTERS[S.char].skill.id ? [`${skillKeys(CHARACTERS[S.char])}: ${CHARACTERS[S.char].skill.name}`, 'RIDING AND BIG AIR CHARGE IT'] : [])] : [`${keyName(save.keys.left)}/${keyName(save.keys.right)} STEER   ${keyName(save.keys.fast)}/${keyName(save.keys.slow)} SPEED`, `${keyName(save.keys.jump)} JUMP   ARROWS: TRICKS`, ...(CHARACTERS[S.char].skill.id ? [`${skillKeys(CHARACTERS[S.char])}: ${CHARACTERS[S.char].skill.name}`, 'RIDING CHARGES IT, TRICKS CHARGE IT FASTER'] : [])]; l.forEach((s, i) => text(s, W / 2, H * 0.84 + i * 14, WHITE, { align: 0.5 })); }
+if (t > COUNT && t < AVAL) { const n = 3 - Math.floor((t - COUNT) / BEAT), f = (t - COUNT) % BEAT; text(n + '!', W / 2, H * 0.24, WHITE, { k: k + (f < 0.1 ? 1 : 0), align: 0.5 }); }
+if (t > AVAL && t < BOMB && Math.floor(t * 9) % 4) text('AVALANCHE!', W / 2, H * 0.24, RED, { k, align: 0.5 });
+if (t > BOMB) text('BOMB IT!', W / 2, H * 0.24, GOLD, { k: k + (t < BOMB + 0.1 ? 1 : 0), align: 0.5 });
+if (t > 1.6) { const l = input.touch ? ['DRAG TO STEER, TAP TO JUMP', 'DRAG UP TO GO FASTER', ...(CHARACTERS[S.char].skill.id ? [`${skillKeys(CHARACTERS[S.char])}: ${CHARACTERS[S.char].skill.name}`, 'RIDING AND BIG AIR CHARGE IT'] : [])] : [`${keyName(save.keys.left)}/${keyName(save.keys.right)} STEER   ${keyName(save.keys.fast)} GO  ${keyName(save.keys.slow)} BRAKE`, `${keyName(save.keys.jump)} JUMP   ARROWS: TRICKS`, ...(CHARACTERS[S.char].skill.id ? [`${skillKeys(CHARACTERS[S.char])}: ${CHARACTERS[S.char].skill.name}`, 'RIDING CHARGES IT, TRICKS CHARGE IT FASTER'] : [])]; l.forEach((s, i) => text(s, W / 2, H * 0.84 + i * 14, WHITE, { align: 0.5 })); }
 }
 
 function overUI() {
@@ -3620,10 +3642,10 @@ function update(dt) {
 S.t += dt; S.deny = Math.max(0, S.deny - dt); S.sureT = Math.max(0, S.sureT - dt); S.cardT = lerp(S.cardT, S.card ? 1 : 0, 1 - Math.exp(-9 * dt)); if (Math.abs(S.cardT - (S.card ? 1 : 0)) < 0.002) S.cardT = S.card ? 1 : 0; if (S.mode === 'title') moveDoll(dt); if (S.menu) { ambience(0, 0, 0); motors(0); engineHush(); return; }
 S.mt += dt; const g = S.g, p = g.p;
 if (S.mode === 'intro') {
-g.t += dt; if (S.mt > 1.9) { p.v = Math.min(20, p.v + dt * 13); p.z += p.v * dt; p.y = worldY(p.z); }
-ambience(smooth(0, 0.5, S.mt), 0.1, 0, 0, 0.4);
-if (S.mt > 2.5) play('run');
-if (S.mt > 3.4) { S.mode = 'run'; S.mt = 0; clearInput(); }
+g.t += dt; for (const [at, f, k] of CUES) if (S.mt - dt < at && S.mt >= at) fx(f, k); // the rider waits at the top: nothing moves until W
+ambience(smooth(AVAL, AVAL + 0.5, S.mt), 0.1, 0, 0, 0.4);
+if (S.mt > BOMB) play('run');
+if (S.mt > GO) { S.mode = 'run'; S.mt = 0; input.jump = input.skill = input.dash = 0; } // W can already be held down, ready to go
 } else if (S.mode === 'run') {
 holdTee(dt);
 tick(g, dt); const near = clamp(1 - g.gap / 90, 0, 1);
@@ -3635,16 +3657,15 @@ engines(g);
 else ambience(0, S.mode === 'title' ? 0.12 : 0, 0);
 if (S.mode !== 'run') { motors(0); engine(false); }
 }
-const gearAt = (mph) => { const l = (m) => Math.log(1 - 0.55 * Math.min(m, 179) / 180); return clamp((l(60) - l(mph)) / (l(60) - l(179)), 0, 1); };
-const GEARS = [0, 45, 76, 110, 145, 192]; // MPH where each gear runs out
 function engines(g) {
-const p = g.p, c = g.car && p.wipe <= 0, mph = p.v * MPH; let n = 1; while (n < 5 && mph > GEARS[n]) n++;
-const load = c && g.car.thr > 0.3 ? 1 : 0.35, rpm = p.air ? 6800 : 1500 + 5000 * clamp((mph - GEARS[n - 1]) / (GEARS[n] - GEARS[n - 1]), 0, 1) * (n < 5 ? 1 : 0.9);
-if (c && S.gear && n > S.gear && load > 0.5 && engineState() === 'off') fx('shift'); // the recording has its own shifts S.gear = c ? n : 0;
+const p = g.p, c = g.car && p.wipe <= 0, mph = p.v * MPH, frac = carFrac(mph), n = c ? g.car.gear : 1; // the gear the car is in (world.js)
+const load = c && g.car.thr > 0.3 ? 1 : 0.35, rpm = p.air ? 6800 : (n === 1 && g.car?.thr < -0.3) || mph < 1 ? 800 : 1500 + 5000 * gearRevs(frac);
+if (c && S.gear && n > S.gear && load > 0.5 && engineState() === 'off') fx('shift'); // the recording has its own shifts
+S.gear = c ? n : 0;
 const q = g.motor?.plane; let loud = 0, pitch = 1;
 if (q) { const dz = q.z - p.z, d = Math.hypot(q.x - p.x, q.y - p.y, dz); loud = Math.min(1, 1.6 / (1 + d / 30)) * smooth(0, 1.5, g.motor.t - 1.2); pitch = 343 / (343 + (PLANE_V - p.v) * dz / d); } // higher coming in, lower going away
 if (g.car) g.car.flame = exhaust(); // flame out of the tips at each shift and each pop
-const real = engine(c, c && g.car.thr > 0.3, gearAt(mph), c && p.air && p.y - worldY(p.z) > 0.4); // the recordings, once they are ready
+const real = engine(c, c && g.car.thr > 0.3, frac, c && p.air && p.y - worldY(p.z) > 0.4, c && g.car.thr < -0.3); // the recordings, once they are ready
 motors(c && !real ? 1 : 0, rpm, load, loud, pitch);
 }
 
@@ -3660,14 +3681,14 @@ const g = S.g, W = fb.w, H = fb.h, t = S.mt; btns = []; S.list = null;
 const blend = S.mode === 'title' ? 0 : S.mode === 'intro' ? smooth(0.35, 2.1, t) : 1, pose = S.mode === 'title' ? 0 : S.mode === 'intro' ? smooth(0.75, 1.6, t) : 1;
 const cam = makeCam(blend, g), over = S.mode === 'over'; if (over) { cam.alt = 1; cam.sky = cam.gy = H * 0.4; cam.x += S.t * 0.4; } // results: drifting high above the clouds
 if (S.cardT) cam.x = lerp(cam.x, g.p.x + W * 0.49 * cam.back / cam.f, smooth(0, 1, S.cardT) * (1 - blend)); // stat card: look right until only the rider's right half is in frame
-let sh = S.mode === 'intro' ? 7 * smooth(0, 0.1, t) * (1 - smooth(1.2, 3.2, t) * 0.8) : S.mode === 'buried' ? 8 * (1 - smooth(0.5, 2, t)) : S.mode === 'run' ? g.shake * 7 + Math.pow(clamp(1 - g.gap / 45, 0, 1), 2) * 3 + g.wob * 3 + g.dizzy * 2.5 : S.mode === 'title' ? doll.rattle * 6 : 0;
+let sh = S.mode === 'intro' ? 7 * smooth(AVAL, AVAL + 0.1, t) * (1 - smooth(AVAL + 1.1, AVAL + 3.1, t) * 0.8) : S.mode === 'buried' ? 8 * (1 - smooth(0.5, 2, t)) : S.mode === 'run' ? g.shake * 7 + Math.pow(clamp(1 - g.gap / 45, 0, 1), 2) * 3 + g.wob * 3 + g.dizzy * 2.5 : S.mode === 'title' ? doll.rattle * 6 : 0;
 if (S.menu || !save.shake) sh = 0;
 cam.cx += (Math.random() - 0.5) * sh * 2; cam.gy += (Math.random() - 0.5) * sh * 2;
 setLight(g.p.z, S.t, S.mode === 'run' ? g.p.v : 2);
 sky(cam, S.t, S.mode === 'title' || S.mode === 'intro' ? drawLogo : null);
 if (!over) ground(cam, g); if (!over) keepGround(); if (!over) scene(cam, g, { char: S.char, pose, t: S.t, tee: S.mode === 'run' && input.tee > 0 });
 let av = 0;
-if (S.mode === 'intro') av = 0.17 * smooth(0.9, 1.7, t) * (1 - smooth(2.3, 3.4, t)); else if (S.mode === 'run') av = 0.34 * Math.pow(clamp(1 - g.gap / 32, 0, 1), 1.2); else if (S.mode === 'buried') av = lerp(0.34, 1.05, smooth(0, 1.3, t)); else if (over) av = 1.05 * (1 - smooth(0.1, 1.5, S.t - (S.ended ?? -9)));
+if (S.mode === 'intro') av = 0.17 * smooth(AVAL - 0.2, AVAL + 0.6, t) * (1 - smooth(BOMB - 0.2, GO, t)); else if (S.mode === 'run') av = 0.34 * Math.pow(clamp(1 - g.gap / 32, 0, 1), 1.2); else if (S.mode === 'buried') av = lerp(0.34, 1.05, smooth(0, 1.3, t)); else if (over) av = 1.05 * (1 - smooth(0.1, 1.5, S.t - (S.ended ?? -9)));
 avalanche(av, S.t); grade(cam); if (S.mode === 'run') skillLight(cam, g, save.shake && !S.menu); if (S.mode === 'run' && !S.menu && save.shake) speedLines(S.rush || 0);
 if (S.mode !== 'over') { billows(S.t); speech(); snowfall(S.t, S.mode === 'run' ? g.p.v : 2); }
 if (post) { // how much of the sun is in view: peaks, trees and the rider can all get in its way
