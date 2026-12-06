@@ -844,7 +844,7 @@ function motorhead(g, dt) {
   const m = g.motor, p = g.p; if (!m) return; m.t += dt; const t = m.t;
   if (t < GUN_UP) return; // pulling the flare gun out and holding it up
   if (!m.fired) { m.fired = true; m.x0 = p.x; m.y0 = p.y; fx('motor'); g.shake = Math.max(g.shake, 0.12); }
-  const ft = t - GUN_UP, s = smooth(0, 1.3, ft); m.fl = { x: m.x0 + 0.3 + 9 * s, y: lerp(m.y0 + 2.15, hill(p.z) + 23, Math.sqrt(s)) - Math.max(0, ft - 1.3) * 0.3, zr: lerp(0.3, 140, s), a: 1 - smooth(13, 17, t) }; // leaves the muzzle, rises ahead of him, then hangs, drifting down
+  const ft = t - GUN_UP, s = smooth(0, 1.3, ft); m.fl = { x: m.x0 + 0.5 + 9 * s, y: lerp(m.y0 + 1.9, hill(p.z) + 23, Math.sqrt(s)) - Math.max(0, ft - 1.3) * 0.3, zr: lerp(0.3, 140, s), a: 1 - smooth(13, 17, t) }; // leaves the muzzle, rises ahead of him, then hangs, drifting down
   if (ft < 1.4) { m.trail.push({ x: m.fl.x, y: m.fl.y, zr: m.fl.zr, t }); if (m.trail.length > 40) m.trail.shift(); }
   if (t > 1.2 && !m.plane && !m.dropped) m.plane = { x: m.x0 - 2, y: hill(p.z) + ALT, z: p.z - 80 };
   const q = m.plane;
@@ -2045,7 +2045,7 @@ function rider(p, ch, skin = {}, hi = 1) {
 const GUN = solid(244, 108, 22, 0.05, 40), GUN_DARK = solid(150, 58, 14, 0.04), MUZZLE = solid(40, 36, 34, 0);
 /** Kai's flare gun, in the hand at h, pointing up and a little ahead: a chunky orange pistol with a fat barrel. */
 function flareGun(h) {
-  const up = [0, 0.94, 0.33], fw = [0, -0.33, 0.94], top = add(h, up, 0.05);
+  const up = norm([0.15, 0.8, -0.45]), fw = norm(cross([0, 0, 1], up)), top = add(h, up, 0.05);
   tube(add(h, fw, -0.02), add(h, up, -0.09), 0.032, 0.028, GUN_DARK, 8); // grip, down into the mitten
   tube(top, add(top, up, 0.24), 0.05, 0.046, GUN, 12); blob(add(top, fw, -0.03), [1, 0, 0], up, fw, 0.045, 0.06, 0.05, GUN, 10, 6); // barrel and breech
   blob(add(top, up, 0.245), [1, 0, 0], fw, up, 0.04, 0.04, 0.008, MUZZLE, 10, 4); // the open muzzle
@@ -2707,7 +2707,7 @@ function cabin(a, b) {
   return { p: [w * pow(Math.cos(th), 0.7) * lerp(1, 0.74, h), BELT + (roofY(z) - BELT) * h, z], c: [0, BELT, z] };
 }
 
-let spin = 0, brake = false, sig = 0, lit = 0;
+let spin = 0, flame = 0, brake = false, sig = 0, lit = 0;
 const BODY = [222, 26, 28]; // Ford's Race Red
 const paint = { spec: 70, f: (u, v) => (v < 0.31 && u > REAR + 0.02 ? set(22, 22, 26) : set(...BODY)) }; // black side skirts
 const glass = { spec: 30, f: (u, v) => { // only a little shine: a bright patch on the back glass reads as someone sitting there
@@ -2715,7 +2715,7 @@ const glass = { spec: 30, f: (u, v) => { // only a little shine: a bright patch 
   if (rear && v > -0.625 && Math.abs(u - 0.5) < 0.11) return set(230, 30, 36); // third brake light
   if (rear || side || front) set(30, 34, 44); else set(...BODY);
 } };
-const BLACK = flat(20, 20, 24);
+const BLACK = flat(20, 20, 24), FIRE = flat(255, 120, 24, { glow: true, line: false }), CORE = flat(255, 236, 120, { glow: true, line: false });
 const TIRE = flat(24, 24, 27), RIM = { spec: 30, f: (u, v) => (v > 0.85 ? set(46, 46, 52) : Math.cos((u + spin) * 5) > 0.25 ? set(58, 60, 66) : set(12, 12, 15)) };
 const TAIL = () => (brake ? flat(255, 60, 60, { glow: true, line: false }) : flat(226, 28, 38, { glow: true, line: false }));
 const AMBER = flat(255, 160, 30, { glow: true, line: false }), UNLIT = flat(48, 10, 14, { line: false }), DRL = flat(250, 252, 255, { glow: true, line: false }), TIP = flat(70, 72, 78, { spec: 80 }), REFLECT = flat(170, 24, 28, { line: false }), CHROME = flat(150, 154, 164, { spec: 120, line: false });
@@ -2730,7 +2730,7 @@ function wheel(cx, cz) {
  * o.flare lays a lit road flare in the snow beside it.
  */
 function mustang(o = {}) {
-  spin = o.spin || 0; brake = !!o.brake; sig = o.sig || 0; lit = o.lit || 0;
+  spin = o.spin || 0; flame = o.flame || 0; brake = !!o.brake; sig = o.sig || 0; lit = o.lit || 0;
   surf(lower, 44, 26, paint, (a, b, p) => [p[2], p[1]], [[0, 0, -1], [0, 0, 1]]);
   surf(cabin, 26, 16, glass, (a, b, p) => [b, p[2]]);
   for (const x of [-TRACK, TRACK]) for (const z of [-AXLE, AXLE]) wheel(x, z);
@@ -2739,7 +2739,8 @@ function mustang(o = {}) {
     blob([s * 0.6, 0.83, REAR - 0.005], X, Y, Z, 0.2, 0.105, 0.03, BLACK, 12, 6);
     for (let i = 0; i < 3; i++) { const x = s * (0.47 + i * 0.1); tube([x, 0.75, REAR - 0.03], [x - s * 0.02, 0.91, REAR - 0.03], 0.026, 0.026, s !== sig ? tail : i < lit ? flat(255, 150, 90, { glow: true, line: false }) : UNLIT, 6, 0.4); } // signalling: the bars light one after another, inside out
     tube([s * 0.56, 0.46, REAR - 0.01], [s * 0.8, 0.46, REAR + 0.04], 0.013, 0.013, REFLECT, 5);
-    for (const x of [0.6, 0.73]) { tube([s * x, 0.31, REAR + 0.1], [s * x, 0.31, REAR - 0.07], 0.045, 0.045, TIP, 8); ball([s * x, 0.31, REAR - 0.075], 0.032, BLACK, 6); }
+    for (const x of [0.6, 0.73]) { tube([s * x, 0.31, REAR + 0.1], [s * x, 0.31, REAR - 0.07], 0.045, 0.045, TIP, 8); ball([s * x, 0.31, REAR - 0.075], 0.032, BLACK, 6);
+      if (flame > 0.05) { blob([s * x, 0.31, REAR - 0.1 - 0.16 * flame], X, Y, Z, 0.05 + 0.03 * flame, 0.05 + 0.03 * flame, 0.17 * flame, FIRE, 8, 5); blob([s * x, 0.31, REAR - 0.09 - 0.08 * flame], X, Y, Z, 0.035, 0.035, 0.09 * flame, CORE, 8, 5); } } // a spit of flame at each shift and pop
     blob([s * 1.0, 1.06, 0.62], X, Y, Z, 0.1, 0.055, 0.075, BLACK, 8, 6); tube([s * 0.86, 1.02, 0.66], [s * 0.96, 1.05, 0.63], 0.02, 0.02, BLACK, 5); // mirrors
     for (let i = 0; i < 3; i++) tube([s * (0.5 + i * 0.09), 0.73, NOSE - 0.12 - i * 0.03], [s * (0.57 + i * 0.09), 0.735, NOSE - 0.14 - i * 0.03], 0.016, 0.016, s !== sig ? DRL : lit ? AMBER : TIP, 5); // tri-bar running lights, amber when they signal
   }
@@ -3153,8 +3154,8 @@ function player(cam, g, o) {
     tr = { x: p.x, y: p.y + (bl > 0 && bl < 1 ? Math.sin(bl * Math.PI) * 0.7 : 0), z: p.z, yaw: p.yaw - (ch.goofy ? -1 : 1) * (0.1 * bl + 0.6 * g.pr) + 0.3 * (1 - bl) + p.lean * 0.35 + Math.sin(g.t * 27) * g.wob * 0.4, lean: p.lean + Math.sin(g.t * 21) * g.wob * 0.38 + (Math.sin(g.t * 5.3) * 0.3 + Math.sin(g.t * 17) * 0.1) * g.dizzy, flip: p.flip + pitch + pop, com: 0.75 * clamp(up * 2, 0, 1), s: lerp((ch.size || 1) * (star ? 1 : 0.92), s, bl) };
   }
   if (g.car && p.wipe <= 0) return driving(cam, g, k, X, gy, up, pitch);
-  const gun = g.motor && p.wipe <= 0 && g.motor.t < GUN_UP + 0.8 ? smooth(0, 0.3, g.motor.t) * (1 - smooth(GUN_UP + 0.5, GUN_UP + 0.8, g.motor.t)) : 0; // MOTORHEAD: the flare gun comes out, goes up, fires and is put away
-  if (gun > 0) { const kick = g.motor.t > GUN_UP ? Math.exp(-(g.motor.t - GUN_UP) * 14) * 0.12 : 0; pose = { ...pose, hr: [lerp(pose.hr[0], 0.24, gun), lerp(pose.hr[1], 1.92 - kick, gun), lerp(pose.hr[2], 0.1 - kick, gun)] }; }
+  const gun = g.motor && p.wipe <= 0 && g.motor.t < GUN_UP + 0.8 ? smooth(0, 0.3, g.motor.t) * (1 - smooth(GUN_UP + 0.5, GUN_UP + 0.8, g.motor.t)) : 0; // MOTORHEAD: the flare gun comes out, held out to his right at head height (clear of the helmet), fires and is put away
+  if (gun > 0) { const kick = g.motor.t > GUN_UP ? Math.exp(-(g.motor.t - GUN_UP) * 14) * 0.12 : 0; pose = { ...pose, hr: [lerp(pose.hr[0], 0.45 - kick, gun), lerp(pose.hr[1], 1.55 - kick, gun), lerp(pose.hr[2], 0.15, gun)] }; }
   if (o.tee) { pose = riding(TPOSE); tr.lean = 0; } pose.fly = bl * clamp(p.v / 30, 0, 1) + (1 - bl) * 0.2;
   const title = bl === 0, beat = title ? Math.floor(o.t * 12) / 12 : g.t, key = title ? [o.char, beat, cam.x.toFixed(4), cam.cx, cam.gy, cam.f, fb.w, fb.h, lightKey].join() : '';
   let a = title && key === still.key ? still.a : null;
@@ -3208,19 +3209,10 @@ function parked(cam, g, q, k, x, y, dz, clipY, fog) {
 /** Kai at the wheel. */
 function driving(cam, g, k, X, gy, up, pitch) {
   const p = g.p, at = { x: p.x, y: p.y + Math.sin(g.t * 37) * 0.008 * clamp(p.v / 30, 0, 1), z: p.z, yaw: Math.atan2(p.vx - g.wind, Math.max(8, p.v)) * 0.9, lean: -clamp(p.vx / 70, -0.1, 0.1), flip: pitch + (p.air ? clamp(-p.vy * 0.02, -0.3, 0.3) : 0), com: 0.5, s: CAR_S };
-  const a = thing(cam, at, () => mustang({ spin: p.z / 0.35, brake: g.car.thr < -0.3, sig: g.car.sig, lit: g.car.blink % 0.75 < 0.375 ? Math.min(3, Math.floor(g.car.blink % 0.75 / 0.07) + 1) : 0 }), lit()); shape = a; if (!a) return;
+  const a = thing(cam, at, () => mustang({ spin: p.z / 0.35, flame: (g.car.flame || 0) * (0.75 + 0.5 * Math.abs(Math.sin(lastT * 61))), brake: g.car.thr < -0.3, sig: g.car.sig, lit: g.car.blink % 0.75 < 0.375 ? Math.min(3, Math.floor(g.car.blink % 0.75 / 0.07) + 1) : 0 }), lit()); shape = a; if (!a) return;
   const sh = 1 + up * 0.14; shadow(X, gy, 1.3 * CAR_S * k / sh, 0.42 * CAR_S * k / sh, rgb(52, 80, 160), 170 / (1 + up * 0.3));
   const feet = cam.gy + (cam.y - p.y) * k; if (L.ink > 0.02) cast(cam, p.x, p.z, 1.3 * CAR_S, 1.45 * CAR_S, Math.max(0, up), (u, h) => { const x = X + u * k - a.ox | 0, y = feet - h * k - a.oy | 0; return x >= 0 && x < a.W && y >= 0 && y < a.H && a.px[y * a.W + x]; });
   put(a, 1);
-  const f = g.car.flame || 0; if (f > 0.05) { // the quad tips sit 2.5 m nearer the camera than the car's middle, so they show a little bigger
-    const d = cam.f / k, kt = k * d / Math.max(0.5, d - 2.5 * CAR_S), y = cam.gy + (feet - cam.gy) * kt / k - (0.31 * CAR_S + 0.14) * kt;
-    [-0.73, -0.6, 0.6, 0.73].forEach((x, i) => flame(cam.cx + (X - cam.cx) * kt / k + x * 0.88 * CAR_S * kt, y, kt, f, i * 7));
-  }
-}
-/** A short spit of flame out of an exhaust tip, drawn in hard pixel blocks: yellow at the heart, orange round it, a dithered edge. */
-function flame(x, Y, s, f, seed) {
-  const B = Math.max(2, Math.round(s * 0.03)), j = 0.75 + 0.5 * Math.abs(Math.sin(lastT * 61 + seed)), r = 0.2 * s * f * j; if (r < B) return;
-  pix(x, Y + r * 0.15, r * 1.5, rgb(255, 104, 24), 2, B, true); pix(x, Y + r * 0.08, r, rgb(255, 150, 30), 3, B, true); pix(x, Y, r * 0.5, rgb(255, 236, 110), 3, B, true);
 }
 /** Light from the drop: the signal flare hanging in the sky with its smoke trail, and the road flare burning by the car. */
 function dropLight(cam, g) {
