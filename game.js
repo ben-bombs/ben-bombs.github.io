@@ -1527,8 +1527,8 @@ const SUN = norm([-0.55, 0.75, -0.5]);
 /** Start a mesh. The body yaws, leans, then flips around a pivot at height com. */
 function begin(at) { nv = 0; tris = []; place(at); }
 /** Moves whatever is added next. tip rocks it forward or back before it is turned. */
-function place({ x = 0, y = 0, z = 0, yaw = 0, lean = 0, flip = 0, tip = 0, com = 0.75, s = 1 } = {}) {
-  M = { r: mul(rotX(flip), mul(rotZ(-lean), tip ? mul(rotY(yaw), rotX(tip)) : rotY(yaw))), x, y, z, com: flip ? com : 0, s };
+function place({ x = 0, y = 0, z = 0, yaw = 0, lean = 0, flip = 0, tip = 0, roll = 0, com = 0.75, s = 1 } = {}) { // roll: like lean, but about the thing's own length after it is turned (a car leaning in a turn)
+  M = { r: mul(rotX(flip), mul(rotZ(-lean), tip ? mul(rotY(yaw), rotX(tip)) : roll ? mul(rotY(yaw), rotZ(-roll)) : rotY(yaw))), x, y, z, com: flip ? com : 0, s };
 }
 function vert(p, n, u, v) {
   const { r, s } = M, py = p[1] - M.com, i = nv * 3, k = nv * 4;
@@ -3211,8 +3211,12 @@ function parked(cam, g, q, k, x, y, dz, clipY, fog) {
 }
 /** Kai at the wheel. */
 function driving(cam, g, k, X, gy, up, pitch) {
-  const p = g.p, at = { x: p.x, y: p.y + Math.sin(g.t * 37) * 0.008 * clamp(p.v / 30, 0, 1), z: p.z, yaw: Math.atan2(p.vx - g.wind, Math.max(8, p.v)) * 0.9, lean: -clamp(p.vx / 70, -0.1, 0.1), flip: pitch + (p.air ? clamp(-p.vy * 0.02, -0.3, 0.3) : 0), com: 0.5, s: CAR_S };
+  const p = g.p, at = { x: p.x, y: p.y + Math.sin(g.t * 37) * 0.008 * clamp(p.v / 30, 0, 1), z: p.z, yaw: Math.atan2(p.vx - g.wind, Math.max(8, p.v)) * 0.9, roll: -clamp(p.vx / 70, -0.04, 0.04), flip: pitch + (p.air ? clamp(-p.vy * 0.02, -0.3, 0.3) : 0), com: 0.5, s: CAR_S }; // a little body roll about its own length, so all four wheels stay on the snow
   const a = thing(cam, at, () => mustang({ spin: p.z / 0.35, flame: (g.car.flame || 0) * (0.75 + 0.5 * Math.abs(Math.sin(lastT * 61))), brake: g.car.thr < -0.3, sig: g.car.sig, lit: g.car.blink % 0.75 < 0.375 ? Math.min(3, Math.floor(g.car.blink % 0.75 / 0.07) + 1) : 0 }), lit()); shape = a; if (!a) return;
+  if (up < 0.4) for (const [wx, wz] of [[-0.82, 1.37], [0.82, 1.37], [-0.82, -1.37], [0.82, -1.37]]) { // a dark patch where each tyre meets the snow, turning with the car
+    const w = at3(at, [wx * CAR_S, 0, wz * CAR_S]), d = w[2] - cam.z; if (d < 1) continue; const ks = cam.f / d;
+    shadow(cam.cx + (w[0] - cam.x) * ks, cam.gy + (cam.y - hill(w[2])) * ks, 0.42 * CAR_S * ks, 0.17 * CAR_S * ks, rgb(36, 56, 124), 230 * (1 - up / 0.4));
+  }
   const sh = 1 + up * 0.14; shadow(X, gy, 1.3 * CAR_S * k / sh, 0.42 * CAR_S * k / sh, rgb(52, 80, 160), 170 / (1 + up * 0.3));
   const feet = cam.gy + (cam.y - p.y) * k; if (L.ink > 0.02) cast(cam, p.x, p.z, 1.3 * CAR_S, 1.45 * CAR_S, Math.max(0, up), (u, h) => { const x = X + u * k - a.ox | 0, y = feet - h * k - a.oy | 0; return x >= 0 && x < a.W && y >= 0 && y < a.H && a.px[y * a.W + x]; });
   put(a, 1);
