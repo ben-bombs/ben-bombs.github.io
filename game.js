@@ -1901,7 +1901,8 @@ const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', chinStrap: tru
     stats: { top: 6, trick: 4, turn: 8, jump: 7 }, skill: { id: 'hug', name: 'TREE HUGGER', text: 'FOR 10 SECONDS TREES BEND OUT OF HER WAY, AND EVERY ONE SHE BRUSHES PAST IS WORTH 15 POINTS.' } },
   { name: 'KAI', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1.22, skin: KAI, size: 0.84, bulk: 0.98, straightSleeves: 0.096, hood: 1.15,
     stats: { top: 6, trick: 6, turn: 7, jump: 6 }, skill: { id: 'motor', name: 'MOTORHEAD', text: 'LET THE KID DRIVE!' } },
-  ...['mohawk', 'cowboy', 'bunny', 'horns', 'afro', 'cap'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [0.92, 1.08, 0.94, 1.16, 1, 1.05][i] }))];
+  { name: '???', look: 'BEN', unlocked: false, rest: true, hat: 'helmet', bindings: 'strap' }]; // riders still to come: one blacked-out BEN, arm down by his side
+CHARACTERS[CHARACTERS.length - 1] = { ...CHARACTERS[0], ...CHARACTERS[CHARACTERS.length - 1] };
 
 /** Two-bone IK: elbow/knee position bending toward pole. */
 function joint(a, b, l1, l2, pole) {
@@ -2298,12 +2299,14 @@ const HERO = {
 };
 
 /** Does this rider have a body of their own yet? */
-const known = (ch) => !!HERO[ch.name];
+/** Whose model a rider wears: their own, or (look) someone else's, as the locked rider wears BEN's. */
+const who = (ch) => ch.look || ch.name;
+const known = (ch) => !!HERO[who(ch)];
 /** How a rider stands when showing off: board in one hand, the other doing their own thing. sway, -1 to 1, has them losing their balance to one side. */
 function heroPose(ch, sway = 0) {
-  const h = HERO[ch.name], L = norm([-0.03 + Math.min(0, sway) * 0.18, 1, 0.03]), N = norm([-0.12, 0, -1]), d = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
+  const h = HERO[who(ch)], L = norm([-0.03 + Math.min(0, sway) * 0.18, 1, 0.03]), N = norm([-0.12, 0, -1]), d = N[0] * L[0] + N[1] * L[1] + N[2] * L[2];
   const bc = add([0.608 - Math.abs(sway) * (sway > 0 ? 0.03 : 0.06), 0.035, -0.033], L, 0.7554), bu = norm(add(N, L, -d)), W = cross(bu, L);
-  return { hip: [0.015, 0.87, 0], neck: [-0.012, 1.355, 0.005], psi: -0.07, head: h.head, tip: h.tip, hl: h.free, hr: add(add(add(bc, L, 0.49), W, -0.085), bu, 0.053), fl: [-0.265, 0.1, -0.015], fr: [0.265, 0.1, 0.015], kl: [-0.9, 0, 1], kr: [0.9, 0, 1],
+  return { hip: [0.015, 0.87, 0], neck: [-0.012, 1.355, 0.005], psi: -0.07, head: h.head, tip: h.tip, hl: ch.rest ? [-0.235, 0.77, 0.03] : h.free, hr: add(add(add(bc, L, 0.49), W, -0.085), bu, 0.053), fl: [-0.265, 0.1, -0.015], fr: [0.265, 0.1, 0.015], kl: [-0.9, 0, 1], kr: [0.9, 0, 1],
     ...(sway ? teeter(h, sway) : null), bc, bl: L, bu, splay: 0.42, leg: 0.333, shin: 0.326, arm: 0.285, fore: 0.275, big: 1.33, long: 1.52, show: 1 };
 }
 /** Off balance: hips and shoulders go one way, the head the other, the free arm flies up and a foot leaves the ground. */
@@ -2324,7 +2327,7 @@ const HEAD = [0, 0]; // which triangles are the head
 const HOLD = [0, 0]; // which points of the mesh belong to the carrying arm
 /** Builds one rider in a pose. t drives breathing and anything that swings. */
 function hero(ch, t, pose = heroPose(ch)) {
-  const h = HERO[ch.name], m = { ...MAT, jacket: MAT.plaid, glove: MAT.leather, cuff: MAT.fleece, ...ch.skin }, b = ch.bulk || 1, w = ch.shoulders || 1, breathe = Math.sin(t * 2.7) * 0.009, name = ch.name;
+  const h = HERO[who(ch)], m = { ...MAT, jacket: MAT.plaid, glove: MAT.leather, cuff: MAT.fleece, ...ch.skin }, b = ch.bulk || 1, w = ch.shoulders || 1, breathe = Math.sin(t * 2.7) * 0.009, name = who(ch);
   const show = pose.show > 0.5, sink = (0.5 - 0.5 * Math.sin(t * 2.7)) * (pose.limp ? 0 : pose.show || 0), hip = add(pose.hip, [0, -0.022 * sink, 0]), neck = add(pose.neck, [0, breathe - 0.034 * sink, 0]), U = norm(sub(neck, hip)), F = [Math.sin(pose.psi), 0, Math.cos(pose.psi)], R = norm(cross(U, F)), Z = cross(R, U), len = Math.hypot(...sub(neck, hip)), rings = TORSO[h.body], sg = 28;
   const flat = (r, g, b, extra) => ({ spec: 0, matte: h.matte, f: solid(r, g, b, 0).f, ...extra }); // matte: black kit that stays black in any light
   const INKY = h.matte ? flat(14, 14, 16) : NAVY, pants = flat(...h.pants), sole = flat(...h.sole), lace = flat(...h.lace, { line: false }), trim = flat(...h.trim, { line: false }), pop = flat(...h.pop, { line: false }), boot = flat(...h.boot), lit = shade(boot, 1.5);
@@ -2524,7 +2527,7 @@ function blit(a, x, y, p, alpha = 256, clipY = fb.h) {
  */
 function figure(cam, ch, at, pose, t, light, { wind = 0, more = null, dark = false } = {}) {
   const k = cam.f / Math.max(0.3, at.z - cam.z); lod = clamp(k / 95, 0.5, 1) * (ease.on ? 0.75 : 1); flap = wind; turn = at.yaw; style.plaid = lerp(1.9, 1.35, clamp((k - 50) / 80, 0, 1)); style.line = lerp(2.4, 1.6, clamp((k - 50) / 80, 0, 1)); style.grain = 0.2;
-  begin(at); if (HERO[ch.name]) hero(ch, t, pose); else rider(pose, ch, {}, 2); if (more) more(); lod = 1; flap = 0;
+  begin(at); if (HERO[who(ch)]) hero(ch, t, pose); else rider(pose, ch, {}, 2); if (more) more(); lod = 1; flap = 0;
   const a = paint(1, 1, light.rim, dark, { cam, side: light.side, shine: light.shine, halo: false }); return a;
 }
 /** Any other mesh, painted the same way as the riders: build() adds its parts, in metres, around the point and turn given by at. */
@@ -2569,7 +2572,7 @@ function fallen(ch, yaw, s, f) {
  */
 const FRAMES = 84, BREATHS = 12, reel = new Map(), wrap = (v, n) => ((Math.round(v) % n) + n) % n;
 function showcase(ch, x, y, f, yaw, t = 0, { down = 0, white = false, sway = 0 } = {}) {
-  const h = HERO[ch.name], glow = h ? h.glow : [96, 118, 170], v = down ? 0 : Math.round(clamp(sway, -1, 1) * 5) / 5, n = v ? wrap(yaw / (4 * Math.PI) * FRAMES, FRAMES / 2) * 2 : wrap(yaw / (2 * Math.PI) * FRAMES, FRAMES), b = down || v || !h ? 0 : wrap(t * 2.7 / (2 * Math.PI) * BREATHS, BREATHS), d = Math.round(down * 12) / 12, key = `${ch.name} ${f.toFixed(1)} ${n} ${b} ${d} ${v}${white ? 'w' : ''}`; let a = reel.get(key);
+  const h = HERO[who(ch)], glow = h ? h.glow : [96, 118, 170], v = down ? 0 : Math.round(clamp(sway, -1, 1) * 5) / 5, n = v ? wrap(yaw / (4 * Math.PI) * FRAMES, FRAMES / 2) * 2 : wrap(yaw / (2 * Math.PI) * FRAMES, FRAMES), b = down || v || !h ? 0 : wrap(t * 2.7 / (2 * Math.PI) * BREATHS, BREATHS), d = Math.round(down * 12) / 12, key = `${ch.name} ${f.toFixed(1)} ${n} ${b} ${d} ${v}${white ? 'w' : ''}`; let a = reel.get(key);
   if (!a) {
     if (reel.size > 700) reel.clear(); turn = n / FRAMES * 2 * Math.PI; style.plaid = 1.75; style.line = 1.9; style.grain = 0; const s = (ch.size || 1) * (h ? 1 : 0.84), q = d ? fallen(h ? ch : { name: 'BEN' }, turn, s, d) : null;
     begin(q ? q.body : { yaw: turn, s, com: 0, lean: h ? 0 : v * 0.14 }); if (h) hero(ch, b / BREATHS * 2 * Math.PI / 2.7, q ? q.pose : heroPose(ch, v)); else rider(POWER, ch, {}, 2); a = paint(f, 2, glow, !ch.unlocked); if (white) a = { ...a, px: a.px.map((c) => (c >>> 24 < 128 ? c : 0xffffffff)) }; reel.set(key, a);
