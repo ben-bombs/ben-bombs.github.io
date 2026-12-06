@@ -3308,7 +3308,7 @@ const { default: brookeBase } = m21;
 const { default: kaiBoard } = m22;
 const { default: kaiBase } = m23;
 const { fb, ease, setSize, rect, tint, panel, rgb, mix, clamp, lerp, smooth } = m3;
-const { text, textW, jaunty, logo, GLYPH, TINY, tinyW, INK, WHITE, GOLD, RED, DIM } = m24;
+const { text, textW, jaunty, logo, GLYPH, TINY, tiny, tinyW, INK, WHITE, GOLD, RED, DIM } = m24;
 const { save, persist, beats, cleanName, DEFAULT_KEYS } = m6;
 const { sha256, stretch } = m25;
 const { cloud, ask, refresh } = m26;
@@ -3582,6 +3582,16 @@ for (let i = 0; i < 20; i++) {
 const n = dir > 0 ? i : 19 - i, h = 5 + (n * 0.5 | 0), c = at(i), X = x + i * 5; for (let j = -1; j <= h; j++) { const s = X + (j * 0.34 | 0); tint(s - 1, y - j, 6, 1, rgb(8, 12, 40), j < 0 || j === h ? 150 : 200); if (j >= 0 && j < h) rect(s, y - j, 4, 1, c ? (j > h - 2 ? mix(c, rgb(255, 255, 255), 150) : j === 0 ? mix(c, rgb(20, 10, 60), 90) : c) : rgb(48, 66, 118)); }
 }
 }
+function speedo(mph, gear, H) {
+const R = Math.round(clamp(H * 0.13, 34, 60)), cx = 6 + R, cy = H - 6 - R, W = fb.w, px = fb.px, face = rgb(4, 6, 10), white = rgb(236, 240, 246), dim = rgb(120, 128, 140), red = rgb(255, 70, 30);
+const dot = (x, y, c, a = 1) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < W && y < fb.h) { const i = y * W + x; px[i] = a >= 1 ? c : mix(px[i], c, a * 255 | 0); } };
+for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) { const d = Math.hypot(x, y); if (d <= R + 0.5) dot(cx + x, cy + y, face, d > R - 0.5 ? 0.5 : 0.82); if (Math.abs(d - (R - 1)) < 0.5 || Math.abs(d - R * 0.53) < 0.5) dot(cx + x, cy + y, d > R * 0.6 ? white : dim, 0.9); } // the face, its rim and the inner ring
+const ang = (m) => (225 - 270 * clamp(m, 0, 200) / 200) * Math.PI / 180, line = (a, r0, r1, c, wide) => { const ca = Math.cos(a), sa = -Math.sin(a); for (let r = r0; r <= r1; r += 0.4) { dot(cx + ca * r, cy + sa * r, c); if (wide) dot(cx + ca * r - sa * 0.6, cy + sa * r + ca * 0.6, c); } };
+for (let m = 0; m <= 200; m += 5) { const big = m % 20 === 0, mid = m % 10 === 0; line(ang(m), R - 2 - (big ? R * 0.17 : mid ? R * 0.11 : R * 0.06), R - 3, big || mid ? white : dim, big); }
+for (let m = 0; m <= 200; m += 20) { const a = ang(m), r = R * 0.68; tiny(String(m), cx + Math.cos(a) * r, cy - Math.sin(a) * r - 2, [white], true); }
+line(ang(mph), R * 0.57, R - 3, red, true); // the needle
+tiny('MPH', cx, cy - R * 0.3, [dim], true); text(String(Math.round(mph)), cx, cy - 6, WHITE, { k: 2, align: 0.5 }); tiny(gear > 4 ? 'TOP' : 'GEAR ' + gear, cx, cy + R * 0.22, [gear > 4 ? GOLD[0] : white], true);
+}
 function hud() {
 const g = S.g, W = fb.w, H = fb.h, a = smooth(2.2, 2.8, S.mode === 'intro' ? S.mt : 9); if (!a) return;
 text('SCORE', 8, 8, DIM); const mw = W < 400 ? 88 : 136, mh = W < 400 ? 36 : 48, pts = num(total(g)); text(pts, 8, 19, WHITE, { k: 12 + textW(pts) * 2 > (W - mw) / 2 ? 1 : 2 }); // long scores shrink to clear the mirror
@@ -3592,9 +3602,12 @@ head(who, 8 + i * (HEAD + 4), 55, i < left ? -1 : i === left && g.p.wipe > 0 ? 1
 }
 mirror(Math.round(W / 2 - mw / 2), 8, mw, mh, g);
 btn('=', W - 12, 8, () => pause(true), { k: 2, align: 1, pad: 8 });
-const mph = Math.round(g.p.v * MPH), hot = g.skill === 'kami' && mph > 102; text(mph + ' MPH', 8, hot ? H - 24 : H - 16, hot ? (mph > 165 && Math.floor(g.t * 8) % 2 ? GOLD : RED) : WHITE, { k: hot ? 2 : 1 });
-if (g.car && g.p.wipe <= 0) { const n = g.car.gear || 1, brake = g.car.thr < -0.3; text(n > 4 ? 'TOP GEAR' : 'GEAR ' + n, 14 + textW(mph + ' MPH'), H - 16, n > 4 ? GOLD : WHITE); if (brake) text('BRAKE', 20 + textW(mph + ' MPH') + textW(n > 4 ? 'TOP GEAR' : 'GEAR ' + n), H - 16, RED); }
+const mph = Math.round(g.p.v * MPH), hot = g.skill === 'kami' && mph > 102;
+if (g.car && g.p.wipe <= 0) speedo(g.p.v * MPH, g.car.gear || 1, H); // Kai's car gets a proper dial
+else {
+text(mph + ' MPH', 8, hot ? H - 24 : H - 16, hot ? (mph > 165 && Math.floor(g.t * 8) % 2 ? GOLD : RED) : WHITE, { k: hot ? 2 : 1 });
 gauge(8, hot ? H - 29 : H - 20, 1, (i) => (i < g.p.v / g.vmax * 18 ? rgb(clamp(40 + i * 18, 0, 255), clamp(255 - i * 10, 0, 255), clamp(150 - i * 12, 30, 255)) : 0));
+}
 skillUI(g, W, H);
 if (g.wob > 0.05 && !g.p.wipe && Math.floor(g.t * 7) % 2) text(g.wobT ? 'TOO FAST!' : 'EASE OFF!', W / 2, H * 0.8, RED, { k: 2, align: 0.5 });
 let y = Math.max(52, H * 0.15); // announcements stack down the right, clear of the line ahead
