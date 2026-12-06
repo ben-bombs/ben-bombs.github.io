@@ -574,7 +574,7 @@ skill: who.skill?.id || '', on: 0, cd: 0, charge: 0, wob: 0, wobT: 0, press: nul
 facts: !!who.facts, factIn: 15, words: null, hugs: 0, calm: 0, goofy: !!who.goofy, voice: who.voice || 1, oof: who.oof || 'grunt',
 r: rng(seed), tr: rng(seed ^ 0x5bd1e995), lanes: [], grow: 0, t: 0, objs: [], parts: [], trail: new Float32Array(2048).fill(NaN), trailW: new Float32Array(2048), trailC: new Uint8Array(2048), motor: null, car: null, carCam: 0, treeZ: 96, next: 330, path: 0, pathHold: 0,
 p: { x: 0, z: 0, y: 0, vx: 0, vy: 0, v: 0, air: false, airT: 0, peak: 0, yaw: 0, yawT: 0, yaw0: 0, flip: 0, flipT: 0, gSpin: 0, crouch: 0.4, pop: 0, flipLock: false, flew: false, lean: 0, grab: 0, wipe: 0, safe: 0, tumble: 0 },
-gap: 34, score: 0, far: 0, clean: 0, frost: 0, skiers: 0, chatty: 0, tricks: 0, trickPts: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
+auto: true, gap: 34, score: 0, far: 0, clean: 0, frost: 0, skiers: 0, chatty: 0, tricks: 0, trickPts: 0, bestTrick: 0, combo: 0, comboT: 0, msgs: [], shake: 0, dead: false, out: false, wipes: 0, high: 0, lastGap: 20, wind: 0, vmax: st('top'), steer: 0,
 };
 spawn(g);
 return g;
@@ -780,6 +780,7 @@ const GUN_UP = 0.45; // seconds from pulling the flare gun to firing it
 const PLANE_V = 85, ALT = 14, CAR_TOP = 180 / MPH; // plane speed over the snow, its height, and the car's top speed
 const CAR_S = 1.12; // the car's size against its model in car.js (its own line: the build exports only the first name of a list)
 const COAST = 2;
+const AUTO_V = 24; // the speed the push-off from the top reaches before handing over (62 MPH)
 const BRAKE = 14;
 const CAR_PULL = 11.1;
 const carFrac = (mph) => { const l = (m) => Math.log(1 - 0.55 * Math.min(m, 179) / 180); return clamp(l(mph) / l(179), 0, 1); };
@@ -869,6 +870,7 @@ const p = g.p; g.t += dt;
 const d = Math.max(0, p.z), vmax = g.vmax, vmin = 11, fall = steep(p.z) * p.v;
 let steer = clamp((held('right') ? 1 : 0) - (held('left') ? 1 : 0) + input.steer, -1, 1), thr = clamp((held('fast') ? 1 : 0) - (held('slow') ? 1 : 0) + input.throttle, -1, 1);
 if (input.touch && !thr) thr = 0.45; // no W key on a phone, so cruise a little faster
+if (g.auto) { if (p.v < AUTO_V && p.wipe <= 0) { steer = 0; thr = 1; input.jump = 0; } else g.auto = false; } // the push-off from the top: straight down at full go until up to speed, then the player takes over
 g.steer = steer;
 const car = !!g.car, spin = car ? 0 : (held('spinR') ? 1 : 0) - (held('spinL') ? 1 : 0), flipKey = car ? 0 : (held('front') ? 1 : 0) - (held('back') ? 1 : 0); // no tricks in a car
 if (car) { // the jump key is the horn; the left and right trick keys work the turn signals, and pressing the same one again cancels it
@@ -988,7 +990,7 @@ g.dist = Math.floor(d);
 }
 const total = (g) => Math.floor(g.score + (g.dist || 0));
 
-return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, feet, miles, trip, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, pressWorth, GIDDY, GUN_UP, PLANE_V, CAR_S, COAST, BRAKE, CAR_PULL, carFrac, tick, total };
+return { steep, ridgeW, hill, mid, STAGE, stageOf, MAX_WIPES, windAt, halfW, MPH, feet, miles, trip, SKILLS, canUse, LIMIT, ALL_LINES, TREE_FACTS, newRun, treeRate, say, burst, trickName, airClass, cleanRate, trickWorth, pressWorth, GIDDY, GUN_UP, PLANE_V, CAR_S, COAST, AUTO_V, BRAKE, CAR_PULL, carFrac, tick, total };
 })();
 const m11 = (() => {
 const { fb, rgb, mix, emit, clamp, lerp, smooth, noiseTex, rng } = m3;
@@ -3314,7 +3316,7 @@ const { sha256, stretch } = m25;
 const { cloud, ask, refresh } = m26;
 const { input, bindInput, clearInput, holdTee, keyName } = m5;
 const { unlock, play, fx, volumes, ambience, suspend, motors, engine, engineHush, engineState, exhaust, gearRevs } = m7;
-const { feet, miles, trip, newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, TREE_FACTS, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, carFrac, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, SKILLS, canUse, PLANE_V } = m4;
+const { feet, miles, trip, newRun, tick, total, trickName, hill: worldY, MPH, ALL_LINES, TREE_FACTS, MAX_WIPES, stageOf, STAGE, windAt, mid, halfW, carFrac, AUTO_V, airClass, cleanRate, trickWorth, pressWorth, GIDDY, FALL, SKILLS, canUse, PLANE_V } = m4;
 const { buildSprites } = m27;
 const { CHARACTERS, setTexture } = m28;
 const { head, HEAD } = m29;
@@ -3655,7 +3657,8 @@ function update(dt) {
 S.t += dt; S.deny = Math.max(0, S.deny - dt); S.sureT = Math.max(0, S.sureT - dt); S.cardT = lerp(S.cardT, S.card ? 1 : 0, 1 - Math.exp(-9 * dt)); if (Math.abs(S.cardT - (S.card ? 1 : 0)) < 0.002) S.cardT = S.card ? 1 : 0; if (S.mode === 'title') moveDoll(dt); if (S.menu) { ambience(0, 0, 0); motors(0); engineHush(); return; }
 S.mt += dt; const g = S.g, p = g.p;
 if (S.mode === 'intro') {
-g.t += dt; for (const [at, f, k] of CUES) if (S.mt - dt < at && S.mt >= at) fx(f, k); // the rider waits at the top: nothing moves until W
+g.t += dt; for (const [at, f, k] of CUES) if (S.mt - dt < at && S.mt >= at) fx(f, k);
+if (S.mt > BOMB) { p.v = Math.min(AUTO_V, p.v + dt * 13); p.z += p.v * dt; p.y = worldY(p.z); } // BOMB IT!: the rider pushes off on their own, and keeps going into the run until up to speed (world.js)
 ambience(smooth(AVAL, AVAL + 0.5, S.mt), 0.1, 0, 0, 0.4);
 if (S.mt > BOMB) play('run');
 if (S.mt > GO) { S.mode = 'run'; S.mt = 0; input.jump = input.skill = input.dash = 0; } // W can already be held down, ready to go
