@@ -527,10 +527,10 @@ function engine(on, gas = false, frac = 0, air = false) {
   if (!on) { if (e.state !== 'off') { voiceOf(c.idle, 0, 0, true); e.state = 'off'; } return true; }
   if (e.state === 'off') { voiceOf(c.run, 0, 1, false); e.state = 'start'; return true; }
   if (e.state === 'start') { if (at() >= START) { if (gas) onGas(frac); else { voiceOf(c.idle, START - IDLE[0], 1, true); e.state = 'idle'; } } return true; } // the idle loop picks up where the start leaves off
-  if (air && e.state !== 'air') { voiceOf(c.limit, 0, RUN_GAIN, true, 0.04); e.state = 'air'; e.popT = t + 0.05; return true; } // off a jump: nothing to push against, so it bangs off the limiter
+  if (air && gas && e.state !== 'air') { voiceOf(c.limit, 0, RUN_GAIN, true, 0.04); e.state = 'air'; e.popT = t + 0.05; return true; } // off a jump with the throttle held: nothing to push against, so it bangs off the limiter
   if (e.state === 'air') {
-    if (air) { if (t >= e.popT) { pop(); e.popT = t + 0.05 + Math.random() * 0.11; } return true; } // and pops, quick and ragged
-    if (gas) onGas(frac); else { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; } return true; // landed
+    if (air && gas) { if (t >= e.popT) { pop(); e.popT = t + 0.05 + Math.random() * 0.11; } return true; } // and pops, quick and ragged
+    if (gas) onGas(frac); else { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; } return true; // landed, or let go in the air: the ordinary lift-off
   }
   if (gas && (e.state === 'idle' || e.state === 'lift')) { onGas(frac); return true; } // back on the gas: into the gear for this speed
   if (!gas && (e.state === 'pull' || e.state === 'top')) { voiceOf(c.run, LIFT, RUN_GAIN, false); e.state = 'lift'; return true; }
