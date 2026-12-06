@@ -1900,7 +1900,7 @@ const CHARACTERS = [{ name: 'BEN', unlocked: true, hat: 'helmet', chinStrap: tru
     skin: BROOKE, facts: true,
     stats: { top: 6, trick: 4, turn: 8, jump: 7 }, skill: { id: 'hug', name: 'TREE HUGGER', text: 'FOR 10 SECONDS TREES BEND OUT OF HER WAY, AND EVERY ONE SHE BRUSHES PAST IS WORTH 15 POINTS.' } },
   { name: 'KAI', unlocked: true, hat: 'helmet', bindings: 'strap', voice: 1.22, skin: KAI, size: 0.84, bulk: 0.98, straightSleeves: 0.096, hood: 1.15,
-    stats: { top: 6, trick: 6, turn: 7, jump: 6 }, skill: { id: 'motor', name: 'MOTORHEAD', text: 'FIRES A FLARE AND A PLANE DROPS A CAR UP AHEAD. CATCH IT AND DRIVE THROUGH ANYTHING BUT TREES. A CRASH COSTS A LIFE. CHARGES SLOWLY.' } },
+    stats: { top: 6, trick: 6, turn: 7, jump: 6 }, skill: { id: 'motor', name: 'MOTORHEAD', text: 'LET THE KID DRIVE!' } },
   ...['mohawk', 'cowboy', 'bunny', 'horns', 'afro', 'cap'].map((hat, i) => ({ name: '???', unlocked: false, hat, bulk: [0.92, 1.08, 0.94, 1.16, 1, 1.05][i] }))];
 
 /** Two-bone IK: elbow/knee position bending toward pole. */
